@@ -82,6 +82,8 @@ sfs[0].canvas.yview_moveto(frac); pump()
 shot("screenshot-colors.png")
 sfs[0].canvas.yview_moveto(0)
 app.nb.select(2); pump(); shot("screenshot-schedule.png")
+app.nb.select(app._health_idx); pump(lambda: app._health is not None, extra=0.8)  # aba Saúde (discos de demonstração)
+shot("screenshot-health.png")
 app.nb.select(0); pump()
 b = app.btns[3]
 b.event_generate("<Enter>"); pump(extra=1.2)

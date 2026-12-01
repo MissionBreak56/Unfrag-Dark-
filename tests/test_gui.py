@@ -568,3 +568,82 @@ def test_update_bar_download_button_uses_the_same_opener(app, monkeypatch):
     monkeypatch.setattr(gui.updater, "open_page", lambda u: opened.append(u) or True)
     app._open_update("https://github.com/x/y/releases/tag/v9.9.9")
     assert opened == ["https://github.com/x/y/releases/tag/v9.9.9"]
+
+
+# ---- aba Saúde (estado, temperatura, tempo ligado e S.M.A.R.T. dos discos) ------------------------------
+def _open_health(app):
+    app.nb.select(app._health_idx)
+    assert pump(app, lambda: app._health is not None)
+
+
+def test_health_tab_exists_and_loads_when_opened(app):
+    assert app.nb._tabs[app._health_idx][2] == "Saúde"
+    assert app._health is None                      # só lê os discos quando a aba é aberta
+    _open_health(app)
+    assert len(app.cb_health.cget("values")) == 3
+    t = app.health_tiles
+    assert t["status"].cget("text") == "Atenção"    # C: fica no disco 0 (o HDD da demonstração)
+    assert t["hours"].cget("text") == "21.436 h" and t["temp"].cget("text") == "41 °C"
+    assert t["kind"].cget("text") == "HDD SATA" and t["cycles"].cget("text") == "3.187"
+    assert "Ligado há 2 anos, 5 meses e 13 dias." in app.v_health_text.get()
+    assert "8 setores realocados" in app.v_health_text.get()
+    rows = app.health_tree.get_children()
+    assert len(rows) == 17
+    tags = {app.health_tree.item(r, "tags")[0] for r in rows if app.health_tree.item(r, "tags")}
+    assert tags == {"caution"}                      # atributos com problema ficam destacados
+    assert "Atualizado às" in app.v_health_info.get()
+
+
+def test_health_disk_selection_and_follow_drive(app):
+    _open_health(app)
+    app.cb_health.current(1)
+    app._health_pick()
+    t = app.health_tiles
+    assert t["status"].cget("text") == "Bom" and t["wear"].cget("text") == "12 %" and t["kind"].cget("text") == "SSD SATA"
+    assert "Nenhum problema encontrado." in app.v_health_text.get()
+    app.cb_health.current(2)                         # NVMe: sem tabela S.M.A.R.T.
+    app._health_pick()
+    assert not app.health_tree.get_children()
+    assert t["kind"].cget("text") == "SSD NVMe" and "indisponível" in app.v_health_text.get()
+    app.tree.selection_set("C")                      # escolher a unidade C: leva ao disco dela
+    app.root.update()
+    assert app._health_sel == 0 and t["status"].cget("text") == "Atenção"
+    app.tree.selection_set("E")
+    app.root.update()
+    assert app._health_sel == 1 and app.cb_health.get().startswith("Disco 1")
+
+
+def test_health_tab_does_not_reread_on_every_visit(app, monkeypatch):
+    _open_health(app)
+    calls = []
+    monkeypatch.setattr(app, "_load_health", lambda: calls.append(1))
+    app.nb.select(0)
+    app.nb.select(app._health_idx)
+    assert calls == []                               # dados com menos de 2 minutos: não lê de novo
+    app._health_time -= 200
+    app.nb.select(0)
+    app.nb.select(app._health_idx)
+    assert calls == [1]
+
+
+def test_health_error_and_empty_states(app):
+    app._handle(("health", gui.health.HealthReport(error="o PowerShell demorou")))
+    assert "Não foi possível ler os discos: o PowerShell demorou" in app.v_health_text.get()
+    assert app.health_tiles["status"].cget("text") == "—" and app.btn_health.cget("state") == "normal"
+    app._handle(("health", gui.health.HealthReport(note="O Windows não listou nenhum disco físico.")))
+    assert "não listou nenhum disco" in app.v_health_text.get()
+
+
+def test_health_tab_survives_theme_change(app):
+    _open_health(app)
+    app._rebuild()                                   # troca de cores refaz a interface
+    app.root.update()
+    assert app.health_tiles["status"].cget("text") == "Atenção" and len(app.health_tree.get_children()) == 17
+    assert app.nb.current == 0 or app.nb.current == app._health_idx
+
+
+def test_health_reading_failure_never_leaves_the_tab_stuck(app, monkeypatch):
+    monkeypatch.setattr(gui.health, "collect", lambda demo=False: (_ for _ in ()).throw(RuntimeError("quebrou")))
+    app.nb.select(app._health_idx)
+    assert pump(app, lambda: app._health is not None)
+    assert not app._health_busy and "quebrou" in app.v_health_text.get()

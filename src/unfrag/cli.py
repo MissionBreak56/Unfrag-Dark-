@@ -3,12 +3,13 @@ de desfragmentadores clássicos: listar, analisar, desfragmentar, agendar)."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
 from typing import List, Optional
 
-from . import __version__, scheduler
+from . import __version__, health, scheduler
 from .backends import IS_WINDOWS, list_drives, open_volume
 from .engine import Engine, Options, Report, SsdSkipped, TrimNotApplicable
 from .model import AnalysisResult
@@ -207,6 +208,50 @@ def cmd_trim(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_health(args) -> int:
+    """Saúde dos discos: estado, temperatura, tempo ligado, desgaste e S.M.A.R.T. (como o CrystalDiskInfo)."""
+    rep = health.collect(demo=args.demo)
+    if args.json:
+        print(json.dumps({"discos": [d.to_dict() for d in rep.disks], "erro": rep.error, "aviso": rep.note},
+                         ensure_ascii=False, indent=2))
+        return 2 if rep.error else (1 if any(d.status in (health.CAUTION, health.BAD) for d in rep.disks) else 0)
+    if rep.error:
+        print("Não foi possível ler a saúde dos discos: %s." % rep.error)
+        return 2
+    if not rep.disks:
+        print(rep.note or "Nenhum disco encontrado.")
+        return 0
+    for d in rep.disks:
+        print("%s  [%s]" % (d.title, d.kind_label))
+        print("  Saúde:           %s" % health.STATUS_LABEL[d.status])
+        for why in d.reasons:
+            print("                   - %s" % why)
+        if d.temperature is not None:
+            print("  Temperatura:     %d °C" % d.temperature)
+        if d.power_on_hours is not None:
+            print("  Tempo ligado:    %s h (%s)" % (health.fmt_int(d.power_on_hours), health.humanize_hours(d.power_on_hours)))
+        if d.power_cycles is not None:
+            print("  Ciclos de energia: %s" % health.fmt_int(d.power_cycles))
+        if d.wear is not None:
+            print("  Vida útil gasta: %d %%" % d.wear)
+        if d.read_errors is not None or d.write_errors is not None:
+            print("  Erros leit./escr.: %s / %s" % (health.fmt_int(d.read_errors or 0), health.fmt_int(d.write_errors or 0)))
+        if d.size:
+            print("  Capacidade:      %s" % fmt_bytes(d.size))
+        if d.serial:
+            print("  Série / firmware: %s / %s" % (d.serial, d.firmware or "—"))
+        if args.attributes and d.attrs:
+            print("  ID  %-34s %5s %5s %6s  %s" % ("Atributo", "Atual", "Pior", "Limite", "Bruto"))
+            for a in d.attrs:
+                mark = {"caution": "  <- atenção", "bad": "  <- RUIM"}.get(a.status, "")
+                print("  %02X  %-34s %5d %5d %6d  %s%s" % (a.id, a.name, a.value, a.worst, a.threshold,
+                                                        health.fmt_int(a.raw), mark))
+        print()
+    if rep.note:
+        print("Nota:", rep.note)
+    return 1 if any(d.status in (health.CAUTION, health.BAD) for d in rep.disks) else 0
+
+
 def cmd_startup(args) -> int:
     from . import startup
     if args.action == "status":
@@ -343,6 +388,11 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--shutdown", action="store_true", help="desliga o PC ao terminar")
     t.add_argument("--notify", action="store_true", help="mostra um aviso do Windows ao terminar (usado pelas tarefas agendadas)")
     t.set_defaults(fn=cmd_trim)
+
+    h = sub.add_parser("health", help="saúde dos discos: estado, temperatura, tempo ligado e S.M.A.R.T.")
+    h.add_argument("--attributes", "-a", action="store_true", help="mostra também a tabela de atributos S.M.A.R.T.")
+    h.add_argument("--json", action="store_true", help="saída em JSON (para scripts)")
+    h.set_defaults(fn=cmd_health)
 
     s = sub.add_parser("schedule", help="cria/remove tarefa agendada (Windows)")
     s.add_argument("action", choices=["create", "delete"])

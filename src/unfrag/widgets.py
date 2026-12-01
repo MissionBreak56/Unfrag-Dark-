@@ -24,7 +24,7 @@ def mix(c1: str, c2: str, t: float) -> str:
 # --- ícones --------------------------------------------------------------------------------
 
 def draw_icon(c: tk.Canvas, kind: str, cx: float, cy: float, color: str, tag: str = "icon") -> None:
-    """Ícones de ~16 px: list, gear, calendar, history, clock."""
+    """Ícones de ~16 px: list, gear, calendar, history, clock, pulse."""
     kw = dict(fill=color, tags=tag)
     if kind == "list":
         for dy in (-5, 0, 5):
@@ -53,6 +53,9 @@ def draw_icon(c: tk.Canvas, kind: str, cx: float, cy: float, color: str, tag: st
     elif kind == "clock":
         c.create_oval(cx - 8, cy - 8, cx + 8, cy + 8, outline=color, width=2, tags=tag)
         c.create_line(cx, cy - 4, cx, cy, cx + 4, cy + 2, width=2, **kw)
+    elif kind == "pulse":  # batimento cardíaco: saúde
+        c.create_line(cx - 9, cy + 1, cx - 4, cy + 1, cx - 2, cy - 6, cx + 1, cy + 7, cx + 3, cy - 2,
+                      cx + 5, cy + 1, cx + 9, cy + 1, width=2, joinstyle="round", **kw)
 
 
 # --- cartão ----------------------------------------------------------------------------------
@@ -195,6 +198,7 @@ class TabView(tk.Frame):
         self.body.configure(width=200, height=170)
         self._tabs: List[tuple] = []
         self.current: Optional[int] = None
+        self.on_select = None  # opcional: função chamada com o índice sempre que uma aba é aberta
 
     def add(self, page: tk.Widget, text: str, icon: str) -> None:
         idx = len(self._tabs)
@@ -238,3 +242,5 @@ class TabView(tk.Frame):
                 page.grid_remove()
         for j in {i, prev} - {None}:
             self._paint(j)  # type: ignore[arg-type]
+        if self.on_select:
+            self.on_select(i)

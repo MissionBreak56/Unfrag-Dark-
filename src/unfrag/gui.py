@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
-from . import __version__, diskmap, palette, scheduler, startup, updater
+from . import __version__, diskmap, health, palette, scheduler, startup, updater
 from .backends import IS_WINDOWS, list_drives, open_volume
 from .engine import Cancelled, Engine, Options, Report, SsdSkipped, TrimNotApplicable
 from .model import AnalysisResult, DriveInfo
@@ -179,6 +179,14 @@ def apply_theme(root: tk.Tk) -> None:
                 padding=(8, 8), font=("Segoe UI Semibold", 9), borderwidth=0)
     s.map("Treeview.Heading", background=[("active", C["panel2"])])
     s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # sem borda do Treeview
+    # tabela compacta (S.M.A.R.T. da aba Saúde): linhas e cabeçalho mais baixos para caberem mais atributos
+    s.configure("Compact.Treeview", background=C["panel"], fieldbackground=C["panel"], foreground=C["fg"],
+                rowheight=22, borderwidth=0)
+    s.map("Compact.Treeview", background=[("selected", C["accent2"])], foreground=[("selected", "#ffffff")])
+    s.layout("Compact.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+    s.configure("Compact.Treeview.Heading", background=C["panel"], foreground=C["fg"], relief="flat",
+                padding=(6, 3), font=("Segoe UI Semibold", 9), borderwidth=0)
+    s.map("Compact.Treeview.Heading", background=[("active", C["panel2"])])
     s.configure("Horizontal.TProgressbar", background=C["accent"], troughcolor=C["panel"],
                 bordercolor=C["bg"], lightcolor=C["accent"], darkcolor=C["accent"], borderwidth=0, thickness=4)
     thumb = palette.mix(C["panel"], C["accent"], 0.3)
@@ -599,6 +607,11 @@ class App:
         self.v_shutdown = tk.BooleanVar(value=False)
         self.v_force_ssd = tk.BooleanVar(value=False)  # nunca lembrado: forçar a desfragmentação de um SSD vale só por esta sessão
         self._last_mode = ""
+        self._health: Optional[health.HealthReport] = None   # última leitura de saúde dos discos
+        self._health_busy = False
+        self._health_time = 0.0
+        self._health_sel: Optional[int] = None                # número do disco mostrado na aba Saúde
+        self._health_idx = -1
         self.v_battery = tk.BooleanVar(value=s.get("skip_battery", True))
         self.v_recurse = tk.BooleanVar(value=True)
         self.v_large = tk.IntVar(value=s.get("move_large_mb", 0))
@@ -742,7 +755,9 @@ class App:
         self._tab_files()
         self._tab_options()
         self._tab_schedule()
+        self._tab_health()
         self._tab_log()
+        self.nb.on_select = self._on_tab_selected
 
 
     def _set_sash(self, tries: int = 25) -> None:
@@ -970,6 +985,171 @@ class App:
         ttk.Button(btns, text="Remover tarefa", command=lambda: self._schedule("delete")).pack(side="left", padx=(8, 0))
         sf.note(f, "Remover apaga a tarefa com a frequência escolhida acima para a unidade selecionada.", 11, pady=(8, 0))
 
+    # --- aba Saúde: estado, temperatura, tempo ligado e S.M.A.R.T. dos discos (como o CrystalDiskInfo) ---
+    HEALTH_COLORS = {health.GOOD: "#34d399", health.CAUTION: "#fbbf24", health.BAD: "#f87171"}
+
+    def _tab_health(self) -> None:
+        f = ttk.Frame(self.nb.body, style="Panel.TFrame")
+        self.nb.add(f, "Saúde", "pulse")
+        self._health_idx = len(self.nb._tabs) - 1
+        top = ttk.Frame(f)
+        top.pack(fill="x", padx=8, pady=(4, 2))
+        self.v_health_disk = tk.StringVar(value="")
+        self.cb_health = ttk.Combobox(top, textvariable=self.v_health_disk, state="readonly", width=44)
+        self.cb_health.pack(side="left")
+        self.cb_health.bind("<<ComboboxSelected>>", lambda e: self._health_pick())
+        self.btn_health = PillButton(top, "Atualizar", command=self._load_health, kind="soft", bg=C["panel"],
+                                     padx=14, height=26, font=("Segoe UI", 9))
+        self.btn_health.pack(side="left", padx=(8, 0))
+        self.v_health_info = tk.StringVar(value="")
+        ttk.Label(top, textvariable=self.v_health_info, foreground=C["muted"]).pack(side="left", padx=(10, 0))
+        tiles = ttk.Frame(f)
+        tiles.pack(fill="x", padx=8, pady=(2, 0))
+        self.health_tiles: Dict[str, ttk.Label] = {}
+        for i, (key, title) in enumerate((("status", "Saúde"), ("temp", "Temperatura"), ("hours", "Tempo ligado"),
+                                          ("cycles", "Ciclos de energia"), ("wear", "Vida gasta"),
+                                          ("errors", "Erros leit./escr."), ("kind", "Tipo"),
+                                          ("size", "Capacidade"))):
+            cell = ttk.Frame(tiles)
+            cell.grid(row=0, column=i, sticky="w", padx=(0, 10), pady=(0, 2))
+            ttk.Label(cell, text=title, foreground=C["muted"], font=("Segoe UI", 8)).pack(anchor="w")
+            lbl = ttk.Label(cell, text="—", font=("Segoe UI Semibold", 11))
+            lbl.pack(anchor="w")
+            self.health_tiles[key] = lbl
+        for c in range(8):
+            tiles.columnconfigure(c, weight=1)
+        self.v_health_text = tk.StringVar(value="Abra esta aba para ler a saúde dos discos.")
+        self.lbl_health_text = ttk.Label(f, textvariable=self.v_health_text, foreground=C["muted"],
+                                         justify="left", wraplength=700)
+        self.lbl_health_text.pack(fill="x", padx=8, pady=(0, 2))
+        f.bind("<Configure>", lambda e: self.lbl_health_text.configure(wraplength=max(300, e.width - 24)), add="+")
+        body = ttk.Frame(f)
+        body.pack(fill="both", expand=True)
+        cols = ("id", "name", "value", "worst", "thr", "raw")
+        self.health_tree = ttk.Treeview(body, columns=cols, show="headings", height=6, style="Compact.Treeview")
+        for c, t, w, a in (("id", "ID", 46, "center"), ("name", "Atributo", 250, "w"), ("value", "Atual", 62, "center"),
+                           ("worst", "Pior", 62, "center"), ("thr", "Limite", 62, "center"),
+                           ("raw", "Valor bruto", 130, "center")):
+            self.health_tree.heading(c, text=t, anchor="center" if a == "center" else "w")
+            self.health_tree.column(c, width=w, anchor=a)
+        self.health_tree.tag_configure("caution", foreground=self.HEALTH_COLORS[health.CAUTION])
+        self.health_tree.tag_configure("bad", foreground=self.HEALTH_COLORS[health.BAD])
+        sb = ttk.Scrollbar(body, orient="vertical", command=self.health_tree.yview)
+        self.health_tree.configure(yscrollcommand=sb.set)
+        self.health_tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        if self._health_busy:  # a interface foi refeita no meio de uma leitura
+            self.btn_health.configure(state="disabled")
+            self.v_health_info.set("Lendo S.M.A.R.T. dos discos…")
+        if self._health:  # a interface foi refeita (troca de cores): mostra de novo o que já foi lido
+            self._render_health_list()
+
+    def _on_tab_selected(self, i: int) -> None:
+        # lê os discos ao abrir a aba (e de novo se os dados tiverem mais de 2 minutos)
+        if i == self._health_idx and not self._health_busy and time.time() - self._health_time > 120:
+            self._load_health()
+
+    def _load_health(self) -> None:
+        if self._health_busy:
+            return
+        self._health_busy = True
+        self.btn_health.configure(state="disabled")
+        self.v_health_info.set("Lendo S.M.A.R.T. dos discos…")
+
+        def work() -> None:
+            try:
+                rep = health.collect(demo=self.demo)
+            except Exception as exc:  # nunca deixa a aba presa em "lendo"
+                rep = health.HealthReport(error=str(exc))
+            self.q.put(("health", rep))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _health_pick(self) -> None:
+        disks = self._health.disks if self._health else []
+        i = self.cb_health.current()
+        if 0 <= i < len(disks):
+            self._health_sel = disks[i].number
+            self._render_health_disk()
+
+    def _health_follow(self, letter: Optional[str]) -> None:
+        """Ao escolher uma unidade na lista, mostra na aba Saúde o disco físico dela."""
+        if not (letter and self._health and self._health.disks):
+            return
+        for d in self._health.disks:
+            if letter + ":" in d.letters and d.number != self._health_sel:
+                self._health_sel = d.number
+                self._render_health_list()
+                return
+
+    def _render_health_list(self) -> None:
+        rep = self._health
+        disks = rep.disks if rep else []
+        self.cb_health.configure(values=[d.title for d in disks])
+        if disks:
+            if self._health_sel not in [d.number for d in disks]:
+                letter = self._selected_letter()
+                match = [d for d in disks if letter and letter + ":" in d.letters]
+                self._health_sel = (match[0] if match else disks[0]).number
+            idx = [d.number for d in disks].index(self._health_sel)
+            self.cb_health.current(idx)
+        else:
+            self.v_health_disk.set("")
+        self._render_health_disk()
+
+    def _render_health_disk(self) -> None:
+        rep = self._health
+        disk = None
+        if rep:
+            disk = next((d for d in rep.disks if d.number == self._health_sel), None)
+        self.health_tree.delete(*self.health_tree.get_children())
+        tiles = self.health_tiles
+        if disk is None:
+            for lbl in tiles.values():
+                lbl.configure(text="—", foreground=C["fg"])
+            if rep and rep.error:
+                self.v_health_text.set("Não foi possível ler os discos: %s." % rep.error)
+            elif rep:
+                self.v_health_text.set(rep.note or "Nenhum disco encontrado.")
+            return
+        d = disk
+        color = self.HEALTH_COLORS.get(d.status, C["muted"])
+        tiles["status"].configure(text=health.STATUS_LABEL[d.status], foreground=color)
+        tiles["temp"].configure(text="%d °C" % d.temperature if d.temperature is not None else "—",
+                                foreground=color if d.temperature is not None and any(
+                                    "emperatura" in r for r in d.reasons) else C["fg"])
+        tiles["hours"].configure(text="%s h" % health.fmt_int(d.power_on_hours) if d.power_on_hours is not None else "—",
+                                 foreground=C["fg"])
+        tiles["cycles"].configure(text=health.fmt_int(d.power_cycles) if d.power_cycles is not None else "—",
+                                  foreground=C["fg"])
+        tiles["wear"].configure(text="%d %%" % d.wear if d.wear is not None else "—", foreground=C["fg"])
+        if d.read_errors is None and d.write_errors is None:
+            tiles["errors"].configure(text="—", foreground=C["fg"])
+        else:
+            tiles["errors"].configure(text="%s / %s" % (health.fmt_int(d.read_errors or 0),
+                                                        health.fmt_int(d.write_errors or 0)), foreground=C["fg"])
+        tiles["kind"].configure(text=d.kind_label, foreground=C["fg"])
+        tiles["size"].configure(text=fmt_bytes(d.size) if d.size else "—", foreground=C["fg"])
+        parts = []
+        if d.power_on_hours is not None:
+            parts.append("Ligado há %s." % health.humanize_hours(d.power_on_hours))
+        if d.reasons:
+            parts.append("; ".join(r.rstrip(".") for r in d.reasons) + ".")
+        elif d.status == health.GOOD:
+            parts.append("Nenhum problema encontrado.")
+        else:
+            parts.append("O Windows não informou dados de saúde deste disco.")
+        if not d.attrs:
+            parts.append("Tabela S.M.A.R.T. detalhada indisponível (comum em NVMe, USB e discos virtuais).")
+        if rep and rep.note:
+            parts.append(rep.note)
+        self.v_health_text.set(" ".join(parts))
+        for a in d.attrs:
+            st = a.status
+            self.health_tree.insert("", "end", values=("%02X" % a.id, a.name, a.value, a.worst, a.threshold,
+                                                       health.fmt_int(a.raw)),
+                                    tags=(st,) if st != health.GOOD else ())
+
     def _tab_log(self) -> None:
         f = ttk.Frame(self.nb.body, style="Panel.TFrame")
         self.nb.add(f, "Registro", "history")
@@ -1002,6 +1182,7 @@ class App:
         letter = self._selected_letter()
         if letter and letter in self.drives and not self.drives[letter].supported:
             self.v_status.set("%s: %s" % (letter, self.drives[letter].note))
+        self._health_follow(letter)
 
     def _set_busy(self, busy: bool) -> None:
         for b in self.btns:
@@ -1146,6 +1327,13 @@ class App:
         kind = m[0]
         if kind == "tray":
             self._tray_action(m[1])
+            return
+        if kind == "health":
+            self._health_busy = False
+            self._health, self._health_time = m[1], time.time()
+            self.btn_health.configure(state="normal")
+            self.v_health_info.set("Atualizado às %s." % time.strftime("%H:%M:%S"))
+            self._render_health_list()
             return
         if kind == "progress":
             _, phase, done, total, msg = m

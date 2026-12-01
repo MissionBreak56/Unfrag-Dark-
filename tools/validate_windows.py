@@ -9,6 +9,8 @@
    260 caracteres e as checagens de unidade da linha de comando.
 5. Janela de verdade: maximizar, esconder (bandeja), restaurar, sair e abrir de novo têm de manter a janela
    maximizada.
+6. Saúde dos discos: o PowerShell/WMI de verdade (discos, S.M.A.R.T., temperatura, horas ligado) e o
+   formato da resposta.
 
 Os resultados saem no log e como anotações (::notice / ::error), para serem lidos pela API do GitHub."""
 from __future__ import annotations
@@ -356,6 +358,33 @@ def step_window_state() -> None:
         endgroup()
 
 
+def step_health() -> None:
+    group("6. Saúde dos discos (PowerShell e WMI)")
+    try:
+        from unfrag import health
+
+        t0 = time.time()
+        rep = health.collect()
+        notice("Leitura", "%.1f s | discos=%d | erro=%r | nota=%r" % (time.time() - t0, len(rep.disks), rep.error, rep.note))
+        for d in rep.disks:
+            notice("Disco %d" % d.number, (
+                "%s | %s | %s | unidades=%s | saúde do Windows=%s/%s | estado=%s %s | temp=%s | horas=%s | "
+                "ciclos=%s | desgaste=%s | erros=%s/%s | S.M.A.R.T.=%d atributos | prevê falha=%s | série=%s | firmware=%s") % (
+                d.model, d.kind_label, d.size, d.letters, d.health, d.operational, health.STATUS_LABEL[d.status],
+                d.reasons, d.temperature, d.power_on_hours, d.power_cycles, d.wear, d.read_errors, d.write_errors,
+                len(d.attrs), d.predict_failure, d.serial, d.firmware))
+        code, out, err = health._run_powershell(health.PS_SCRIPT)
+        notice("PowerShell bruto", "código=%s | stderr=%s | saída=%s" % (code, err.strip()[:300], out[:1800]))
+        if rep.error:
+            fail("A leitura de saúde dos discos falhou", rep.error)
+        if not rep.disks:
+            fail("Nenhum disco físico foi listado", rep.note)
+    except Exception:
+        fail("Etapa de saúde dos discos falhou com exceção", traceback.format_exc()[-1500:])
+    finally:
+        endgroup()
+
+
 def main() -> int:
     notice("Ambiente", "Python %s | administrador: %s | unidade %s:" % (sys.version.split()[0], is_admin(), LETTER))
     if not is_admin():
@@ -367,6 +396,7 @@ def main() -> int:
     step_misc()
     step_ssd_trim()
     step_window_state()
+    step_health()
     shutil.rmtree(TESTDIR, ignore_errors=True)
     print("\n===== RESUMO =====")
     print("\n".join(SUMMARY))
