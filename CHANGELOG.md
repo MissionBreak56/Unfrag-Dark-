@@ -3,6 +3,11 @@
 Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção como texto da release no GitHub:
 **ao subir uma versão nova, escreva aqui o que mudou.**
 
+## v0.7.0
+- **Novo:** atualização automática para quem instalou pelo `UnfragSetup.exe`. Quando há versão nova, a barra de aviso ganha o botão **Atualizar agora**: o programa baixa o instalador da release, confere o SHA-256 com o `SHA256SUMS.txt` publicado, fecha, instala por cima (mantendo as configurações e os atalhos) e abre de novo sozinho.
+- Versões portáteis (`.exe` solto) continuam com o botão **Baixar**, que abre a página da release.
+- O instalador ganhou um modo silencioso interno que espera o programa fechar; o registro de cada atualização fica em `%TEMP%\unfrag-setup.log`.
+
 ## v0.6.0
 - **Novo:** instalador para Windows, `UnfragSetup.exe`, com as cores do app e cantos arredondados. Instala por usuário (sem senha de administrador), cria atalhos no Menu Iniciar e na Área de Trabalho (opcional) e registra o programa em "Aplicativos instalados". A desinstalação mantém as configurações, a menos que o usuário escolha apagá-las.
 - O mesmo instalador desinstala o programa (atalho *Desinstalar Unfrag Dark*).

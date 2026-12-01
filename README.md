@@ -43,6 +43,12 @@ em desfragmentadores clássicos para PC.
   atalho *Desinstalar Unfrag Dark* ou o próprio Windows. A desinstalação mantém as suas configurações, a menos
   que você marque a opção de apagá-las. Tarefas agendadas criadas pelo programa não são removidas
   automaticamente (ficam no Agendador de Tarefas).
+* **Atualização automática:** quem instalou pelo `UnfragSetup.exe` vê o botão **Atualizar agora** quando sai
+  uma versão nova. O programa baixa o instalador da release, confere o SHA-256 com o `SHA256SUMS.txt` da mesma
+  release, fecha, atualiza e reabre. Suas configurações e atalhos são mantidos. A verificação protege contra
+  download cortado ou corrompido, mas não substitui a assinatura de código (que o projeto ainda não tem). Quem
+  usa a versão portátil atualiza pelo botão **Baixar**. Quem tem uma versão anterior à 0.7.0 precisa atualizar
+  uma vez manualmente, pelo instalador novo, para ganhar esse recurso.
 * **Pelo Python** (3.10+):
 
 ```bat

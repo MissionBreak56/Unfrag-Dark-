@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
-from . import __version__, diskmap, health, palette, scheduler, startup, updater
+from . import __version__, autoupdate, diskmap, health, palette, scheduler, startup, updater
 from .backends import IS_WINDOWS, list_drives, open_volume
 from .engine import Cancelled, Engine, Options, Report, SsdSkipped, TrimNotApplicable
 from .model import AnalysisResult, DriveInfo
@@ -427,10 +427,14 @@ class App:
         except tk.TclError:
             pass
         tag, url = self._update
+        auto = autoupdate.installed_dir() is not None
         bar = tk.Frame(self.root, bg=palette.mix(C["panel"], C["accent"], 0.2), highlightthickness=1,
                        highlightbackground=C["edge"])
         tk.Label(bar, text="Nova versão %s disponível." % tag, bg=bar["bg"], fg=C["fg"], font=FONT,
                  padx=12, pady=6).pack(side="left")
+        if auto:  # instalado pelo UnfragSetup.exe: baixa, confere e instala sozinho
+            PillButton(bar, "Atualizar agora", command=lambda: self._auto_update(tag), kind="normal", bg=bar["bg"],
+                       height=28, padx=14).pack(side="left", padx=4, pady=4)
         PillButton(bar, "Baixar", command=lambda: self._open_update(url), kind="soft", bg=bar["bg"], height=28,
                    padx=14).pack(side="left", padx=4, pady=4)
         PillButton(bar, "Ignorar esta versão", command=lambda: self._ignore_update(tag), kind="normal", bg=bar["bg"],
@@ -440,6 +444,58 @@ class App:
 
     def _open_update(self, url: str) -> None:
         self._open_release(url)
+
+    def _auto_update(self, tag: str) -> None:
+        """Atualização automática: confirma, baixa e confere em segundo plano, e então fecha o programa para
+        o instalador silencioso substituir os arquivos e reabri-lo."""
+        if self._is_busy():
+            messagebox.showinfo("Unfrag Dark", "Espere a operação atual terminar ou pare-a antes de atualizar.")
+            return
+        if not messagebox.askyesno("Atualizar", "Instalar a versão %s agora?\n\nO programa vai fechar, "
+                                                "atualizar e abrir de novo. Suas configurações são mantidas."
+                                   % tag):
+            return
+        self._update_busy = True
+        self.v_update_msg.set("Baixando a versão %s…" % tag)
+        self._log("Baixando a versão %s…" % tag)
+
+        def work() -> None:
+            try:
+                path = autoupdate.fetch_verified(
+                    tag, progress=lambda p: self.q.put(("update_progress", p)))
+                self.q.put(("update_ready", path))
+            except autoupdate.UpdateError as exc:
+                self.q.put(("update_error", str(exc)))
+            except Exception as exc:  # nunca deixa o botão travado
+                self.q.put(("update_error", "erro inesperado: %s" % exc))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _handle_update_msg(self, m: tuple) -> bool:
+        kind = m[0]
+        if kind == "update_progress":
+            self.v_update_msg.set("Baixando… %d%%" % int(m[1] * 100))
+            return True
+        if kind == "update_error":
+            self._update_busy = False
+            self.v_update_msg.set("Atualização não instalada.")
+            self._log("Atualização não instalada: %s" % m[1])
+            messagebox.showerror("Atualização", "Não foi possível atualizar automaticamente:\n\n%s\n\n"
+                                                "Use o botão Baixar para instalar pela página da release." % m[1])
+            return True
+        if kind == "update_ready":
+            self._update_busy = False
+            self.v_update_msg.set("Instalando… o programa vai reabrir sozinho.")
+            self._log("Instalador verificado. Fechando para atualizar.")
+            try:
+                autoupdate.launch_silent(m[1], os.getpid(), launch=True)
+            except OSError as exc:
+                messagebox.showerror("Atualização", "Não foi possível iniciar o instalador: %s" % exc)
+                return True
+            self._persist()
+            self.quit_app()
+            return True
+        return False
 
     def _open_release(self, url: str) -> None:
         """Abre a página no navegador; se não der, copia o link e avisa (nunca falha em silêncio)."""
@@ -627,6 +683,7 @@ class App:
         self.v_updates = tk.BooleanVar(value=bool(s.get("check_updates", True)))
         self.v_update_msg = tk.StringVar(value="")
         self._update: Optional[tuple] = None  # (tag, url) de uma versão nova ainda não dispensada
+        self._update_busy = False
         self._tray_state_cur = "idle"
         self._result_state = "done"
         self.v_preset = tk.StringVar(value=palette.matching_preset(self.base))
@@ -1325,6 +1382,8 @@ class App:
 
     def _handle(self, m: tuple) -> None:
         kind = m[0]
+        if kind.startswith("update_") and self._handle_update_msg(m):
+            return
         if kind == "tray":
             self._tray_action(m[1])
             return

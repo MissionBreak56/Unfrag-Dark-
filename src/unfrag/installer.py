@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from typing import Callable, List, Optional, Tuple
 
@@ -428,13 +429,76 @@ class InstallerWindow:
             self.root.after(1500, self.root.destroy)
 
 
+LOG_PATH = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"), "unfrag-setup.log")
+
+
+def wait_for_exit(pid: int, timeout: float = 120.0) -> bool:
+    """Espera o processo `pid` terminar (o programa precisa soltar os .exe antes da cópia).
+    Fora do Windows não há o que esperar. Devolve True se terminou (ou não havia o que esperar)."""
+    if not IS_WINDOWS or pid <= 0:
+        return True
+    import ctypes
+    SYNCHRONIZE, INFINITE = 0x00100000, 0xFFFFFFFF
+    k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    h = k32.OpenProcess(SYNCHRONIZE, False, pid)
+    if not h:
+        return True  # já não existe
+    try:
+        return k32.WaitForSingleObject(h, int(timeout * 1000)) != 0x102  # 0x102 = WAIT_TIMEOUT
+    finally:
+        k32.CloseHandle(h)
+
+
+def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = None) -> int:
+    """Atualização silenciosa (chamada pelo próprio programa): sem janela, mantém os atalhos que já existem
+    e reabre o programa no fim. Tudo é anotado em LOG_PATH para diagnóstico."""
+    def log(text: str) -> None:
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8") as fh:
+                fh.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
+        except OSError:
+            pass
+
+    dest = dest or default_dir()
+    log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
+    if not wait_for_exit(wait_pid):
+        log("o programa não fechou a tempo: instalação cancelada")
+        return 3
+    if find_payload(src) is None:
+        log("arquivos do programa não encontrados em %s" % src)
+        return 2
+    desktop = os.path.isfile(os.path.join(desktop_dir(), APP_NAME + ".lnk"))
+    try:
+        install(dest, src, desktop, log)
+    except OSError as exc:
+        log("falhou: %s" % exc)
+        return 1
+    log("atualização concluída em %s" % dest)
+    if launch:
+        try:
+            if IS_WINDOWS:
+                os.startfile(os.path.join(dest, EXE_GUI))  # type: ignore[attr-defined]
+            else:
+                subprocess.Popen([os.path.join(dest, EXE_GUI)])
+        except OSError as exc:
+            log("não consegui reabrir o programa: %s" % exc)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     uninstall_mode = "--uninstall" in argv or "-u" in argv
-    src = None
-    if "--src" in argv:
-        i = argv.index("--src")
-        src = argv[i + 1] if i + 1 < len(argv) else None
+
+    def value(flag: str) -> Optional[str]:
+        if flag in argv:
+            i = argv.index(flag)
+            return argv[i + 1] if i + 1 < len(argv) else None
+        return None
+
+    src = value("--src")
+    if "--silent" in argv:
+        pid = int(value("--wait-pid") or 0)
+        return silent_install(src or payload_dir(), pid, "--launch" in argv)
     root = tk.Tk()
     InstallerWindow(root, uninstall_mode, src)
     root.mainloop()
