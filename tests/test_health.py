@@ -208,7 +208,7 @@ def test_script_reads_the_expected_sources():
 
 
 # ---- linha de comando -------------------------------------------------------------------------------------
-def test_cli_health(capsys):
+def test_cli_health(capsys, monkeypatch):
     assert main(["--demo", "health"]) == 1                     # o HDD de demonstração está em "Atenção"
     out = capsys.readouterr().out
     assert "Disco 0: TOSHIBA" in out and "Atenção" in out and "21.436 h (2 anos, 5 meses e 13 dias)" in out
@@ -218,5 +218,6 @@ def test_cli_health(capsys):
     assert main(["--demo", "health", "--json"]) == 1
     data = json.loads(capsys.readouterr().out)
     assert [d["estado"] for d in data["discos"]] == ["Atenção", "Bom", "Bom"] and data["discos"][0]["horas_ligado"] == 21436
+    monkeypatch.setattr(health, "IS_WINDOWS", False)           # (no Windows de verdade a leitura funciona)
     assert main(["health"]) == 2                               # fora do Windows e sem --demo
     assert "só está disponível no Windows" in capsys.readouterr().out
