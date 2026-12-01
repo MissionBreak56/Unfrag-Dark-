@@ -158,41 +158,102 @@ O algoritmo (`src/unfrag/engine.py`) é próprio:
 
 ## Linha de comando
 
-```bat
-unfrag list
-unfrag analyze C: [--path PASTA] [--no-recurse] [--threads N] [--mft | --no-mft]
-unfrag defrag  C: [--mode defrag|quick|freespace] [--path PASTA] [--no-recurse]
-                  [--move-large MB] [--move-ext .iso,.vhdx] [--min-frag PCT]
-                  [--force-ssd] [--skip-battery] [--exclude APP.EXE] [--shutdown]
-                  [--full-rescan] [--threads N] [--mft | --no-mft] [--notify]
-unfrag trim    C: [--skip-battery] [--exclude APP.EXE] [--shutdown] [--notify]   # otimização de SSD
-unfrag health  [--attributes] [--json]                                            # saúde dos discos (S.M.A.R.T.)
-unfrag schedule create|delete C: [--frequency diária|semanal|mensal] [--time 03:00]
-                  [--mode quick|defrag|freespace|trim] [--move-large MB] [--dry-run]
-unfrag gui
-unfrag --demo ...          # volumes simulados, não toca em discos
-```
+Use `unfrag` no prompt (ou `unfrag.exe` no Windows), sempre como Administrador. Sem comando, `unfrag` abre a
+interface gráfica. Para testar sem tocar em discos, acrescente `--demo` antes do comando.
 
-Códigos de saída (úteis em scripts e tarefas agendadas):
+### Comandos
+
+| Comando | Para que serve |
+|---|---|
+| `unfrag list` | lista as unidades, com tipo (HDD/SSD), sistema de arquivos e espaço livre |
+| `unfrag analyze C:` | mostra a fragmentação **sem alterar nada** (comece sempre por aqui) |
+| `unfrag defrag C:` | desfragmenta a unidade |
+| `unfrag trim C:` | otimização de SSD (TRIM do espaço livre), sem mover arquivos |
+| `unfrag health` | saúde dos discos: estado, temperatura, tempo ligado e S.M.A.R.T. |
+| `unfrag schedule create\|delete C:` | cria ou remove a tarefa agendada no Agendador de Tarefas do Windows |
+| `unfrag gui` | abre a interface gráfica (é o padrão) |
+
+### Opções do `defrag`
+
+| Opção | Efeito |
+|---|---|
+| `--mode defrag\|quick\|freespace` | completa (padrão), rápida (só arquivos até 256 MiB) ou completa com consolidação do espaço livre |
+| `--path PASTA` | desfragmenta só uma pasta ou arquivo da unidade (o caminho precisa estar nela) |
+| `--no-recurse` | com `--path`, não entra nas subpastas |
+| `--move-large MB` | move para o fim do disco os arquivos maiores que este tamanho |
+| `--move-ext .iso,.vhdx` | move para o fim do disco os arquivos com estas extensões |
+| `--min-frag PCT` | só executa se a fragmentação for maior ou igual a este percentual |
+| `--full-rescan` | refaz a análise do zero, ignorando a do cache |
+| `--force-ssd` | desfragmenta mesmo sendo SSD (não recomendado: use `trim`) |
+
+### Opções para análise e desfragmentação
+
+| Opção | Efeito |
+|---|---|
+| `--mft` / `--no-mft` | liga ou desliga a leitura direta da MFT, que analisa muito mais rápido |
+| `--threads N` | threads de leitura da análise (1 a 64; 0 ou ausente = automático) |
+
+### Proteções e avisos
+
+| Opção | Efeito |
+|---|---|
+| `--skip-battery` | não executa se o PC estiver na bateria |
+| `--exclude APP.EXE` | não executa se este programa estiver aberto (pode repetir) |
+| `--shutdown` | desliga o PC ao terminar (com 60 s de aviso; só depois de sucesso) |
+| `--notify` | mostra um aviso do Windows ao terminar (usado pelas tarefas agendadas) |
+
+### Agendamento (`schedule`)
+
+| Opção | Efeito |
+|---|---|
+| `--frequency diária\|semanal\|mensal\|inicialização` | com que frequência a tarefa roda (padrão: semanal) |
+| `--time 03:00` | horário no formato HH:MM (não se aplica à inicialização) |
+| `--mode quick\|defrag\|freespace\|trim` | o que a tarefa faz; use `trim` em SSD |
+| `--move-large MB` | repassa a opção de mover arquivos grandes para o fim |
+| `--dry-run` | mostra o comando que seria criado, sem criar nada |
+
+A tarefa `inicialização` roda como SYSTEM, dois minutos depois de o Windows ligar.
+
+### Outras opções
+
+| Opção | Efeito |
+|---|---|
+| `--json` (em `health`) | saída em JSON, para scripts |
+| `--attributes` ou `-a` (em `health`) | mostra a tabela completa de atributos S.M.A.R.T. |
+
+### Variáveis de ambiente
+
+| Variável | Efeito |
+|---|---|
+| `UNFRAG_THREADS=N` | threads da análise (igual a `--threads`) |
+| `UNFRAG_MFT=0` ou `1` | desliga ou liga a leitura direta da MFT (igual a `--no-mft` / `--mft`) |
+| `UNFRAG_TRAY=0` | não cria ícone na bandeja nem avisos |
+
+### Códigos de saída
+
+Úteis em scripts e tarefas agendadas.
 
 | Código | Significado |
 |---|---|
 | `0` | tudo certo |
-| `1` | terminou, mas com falhas (arquivos que não puderam ser movidos, TRIM que falhou); em `health`, algum disco está em Atenção ou Ruim |
-| `2` | não executou por erro de uso: unidade inexistente ou não suportada, caminho inválido, sem Administrador; em `health`, a leitura dos discos falhou |
-| `3` | não executou por proteção: na bateria ou com um programa da lista `--exclude` aberto |
+| `1` | terminou com falhas (arquivos que não puderam ser movidos, TRIM que falhou); em `health`, algum disco está em Atenção ou Ruim |
+| `2` | não executou por erro de uso: unidade inexistente ou não suportada, caminho inválido, sem Administrador; em `health`, a leitura falhou |
+| `3` | não executou por proteção: na bateria ou com um programa de `--exclude` aberto |
 | `4` | SSD não desfragmentado (use `trim`), ou TRIM que não se aplica (HDD) |
 | `130` | cancelado com Ctrl+C |
 
-Variáveis de ambiente: `UNFRAG_THREADS=N` (threads da análise), `UNFRAG_MFT=0|1` (liga/desliga a leitura da
-MFT) e `UNFRAG_TRAY=0` (não cria ícone na bandeja nem avisos).
-
-Exemplos:
+### Exemplos
 
 ```bat
+unfrag analyze C:
 unfrag defrag D: --mode freespace --move-large 1000 --skip-battery
+unfrag defrag C: --path "C:\Users\Thiago\Videos" --move-ext .iso,.vhdx
+unfrag trim E:
+unfrag health -a
+unfrag health --json > saude.json
 unfrag schedule create C: --frequency semanal --time 03:00 --mode quick
 unfrag schedule create E: --frequency semanal --time 03:00 --mode trim   # SSD
+unfrag schedule create C: --frequency inicialização
 ```
 
 ## Segurança, validação e privacidade
