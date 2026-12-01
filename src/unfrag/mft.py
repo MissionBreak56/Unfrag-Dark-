@@ -46,17 +46,21 @@ class Unsupported(Exception):
 
 # --- decodificação de baixo nível ------------------------------------------------------------
 
-def apply_fixups(rec: bytearray) -> bool:
-    """Desfaz o "update sequence": os 2 últimos bytes de cada setor de 512 B foram trocados pelo
-    número de sequência; os valores originais ficam no array no cabeçalho. False se inconsistente."""
+def apply_fixups(rec: bytearray, sector_size: int = SECTOR) -> bool:
+    """Restaura o Update Sequence Array usando o tamanho lógico do setor NTFS.
+
+    O padrão de 512 bytes mantém compatibilidade com chamadas antigas. Registros
+    incompletos, geometrias inválidas ou contagens USA inconsistentes são recusados.
+    """
+    if sector_size < SECTOR or sector_size & (sector_size - 1) or len(rec) % sector_size:
+        return False
     usa_off, usa_cnt = _FIXUP_HEAD.unpack_from(rec, 4)
-    if usa_cnt < 2 or usa_off + 2 * usa_cnt > len(rec):
+    expected = len(rec) // sector_size + 1
+    if usa_cnt != expected or usa_off < 8 or usa_off + 2 * usa_cnt > len(rec):
         return False
     usn = bytes(rec[usa_off:usa_off + 2])
     for i in range(usa_cnt - 1):
-        end = (i + 1) * SECTOR
-        if end > len(rec):
-            break
+        end = (i + 1) * sector_size
         if rec[end - 2:end] != usn:
             return False
         rec[end - 2:end] = rec[usa_off + 2 + 2 * i:usa_off + 4 + 2 * i]
@@ -121,14 +125,14 @@ def encode_runs(extents: List[Tuple[int, int]]) -> bytes:
 Parsed = Tuple[int, int, List[Tuple[int, str, int]], Optional[int], List[tuple], bool]
 
 
-def parse_record(rec: bytearray) -> Optional[Parsed]:
-    """Lê um registro de 1 arquivo. None se não for um registro FILE válido em uso."""
+def parse_record(rec: bytearray, sector_size: int = SECTOR) -> Optional[Parsed]:
+    """Lê um registro FILE; sector_size é o setor lógico informado pelo NTFS."""
     if rec[:4] != b"FILE":
         return None
     flags = _U16.unpack_from(rec, 22)[0]
     if not flags & FLAG_IN_USE:
         return None
-    if not apply_fixups(rec):
+    if not apply_fixups(rec, sector_size):
         return None
     base = _U64.unpack_from(rec, 32)[0] & INDEX_MASK
     pos = _U16.unpack_from(rec, 20)[0]
@@ -183,8 +187,9 @@ def parse_record(rec: bytearray) -> Optional[Parsed]:
 class MftScanner:
     """Recebe os registros da MFT (feed) e depois monta caminhos, tamanhos e extents (results)."""
 
-    def __init__(self, drive_root: str, cluster_size: int = 4096):
+    def __init__(self, drive_root: str, cluster_size: int = 4096, sector_size: int = SECTOR):
         self.cluster_size = cluster_size
+        self.sector_size = sector_size
         self.root = drive_root.rstrip("\\") + "\\"
         self.dirs: Dict[int, Tuple[int, str]] = {}                  # índice -> (pai, nome)
         self.files: Dict[int, list] = {}                              # índice -> [nomes, atributos, pedaços, incompleto]
@@ -195,7 +200,7 @@ class MftScanner:
     def feed(self, idx: int, rec: bytearray) -> None:
         self.records += 1
         try:
-            parsed = parse_record(rec)
+            parsed = parse_record(rec, self.sector_size)
         except (struct.error, IndexError, ValueError):
             self.skipped_records += 1  # um registro ilegível não pode derrubar a análise do volume inteiro
             return
@@ -361,9 +366,9 @@ def iter_mft_records(read: Callable[[int, int], bytes], runs: List[Extent], clus
             break
 
 
-def mft_runs_from_record0(rec0: bytearray) -> Tuple[List[Extent], int]:
+def mft_runs_from_record0(rec0: bytearray, sector_size: int = SECTOR) -> Tuple[List[Extent], int]:
     """Extents e tamanho do fluxo $DATA do próprio $MFT (registro 0)."""
-    parsed = parse_record(rec0)
+    parsed = parse_record(rec0, sector_size)
     if parsed is None:
         raise Unsupported("registro 0 da MFT ilegível")
     _flags, base, _names, _std, pieces, has_list = parsed

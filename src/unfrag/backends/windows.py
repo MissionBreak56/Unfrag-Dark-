@@ -473,12 +473,14 @@ class WindowsVolume(VolumeBackend):
         """Lê a MFT inteira do volume e devolve [(caminho, tamanho, atributos, extents|None)]."""
         vd = self._ntfs_volume_data()
         cs, rec_size = vd["bytes_per_cluster"], vd["bytes_per_record"]
-        if cs <= 0 or rec_size < 512 or rec_size % 512 or vd["mft_start_lcn"] <= 0:
-            raise mft.Unsupported("dados do volume NTFS inesperados")
+        bps = vd["bytes_per_sector"]
+        if (cs <= 0 or bps < 512 or bps > 4096 or bps & (bps - 1)
+                or rec_size < bps or rec_size % bps or vd["mft_start_lcn"] <= 0):
+            raise mft.Unsupported("dados do volume NTFS inesperados (setor/registro incompatível)")
         rec0 = bytearray(self._read_volume(vd["mft_start_lcn"] * cs, rec_size))
-        runs, size = mft.mft_runs_from_record0(rec0)
+        runs, size = mft.mft_runs_from_record0(rec0, bps)
         total = min(size, vd["mft_valid_length"] or size) // rec_size
-        scanner = mft.MftScanner("%s:\\" % self.letter, cs)
+        scanner = mft.MftScanner("%s:\\" % self.letter, cs, bps)
         report = self.progress
         for idx, rec in mft.iter_mft_records(self._read_volume, runs, cs, rec_size, total,
                                              progress=(lambda d, t: report(d, t)) if report else None):

@@ -58,22 +58,21 @@ def data_nonres(extents, size, start_vcn=0, flags=0):
     return attr_nonres(0x80, mft.encode_runs(extents), start_vcn, size, flags=flags)
 
 
-def record(attrs, flags=1, base=0, corrupt_fixup=False):
-    usa_count = REC // 512 + 1
+def record(attrs, flags=1, base=0, corrupt_fixup=False, sector_size=512, record_size=REC):
+    usa_count = record_size // sector_size + 1
     hdr_len = 0x30 + 2 * usa_count
     attrs_off = _align8(hdr_len)
     body = b"".join(attrs) + struct.pack("<I", 0xFFFFFFFF)
-    used = attrs_off + len(body)
-    used = _align8(used)
-    rec = bytearray(REC)
+    used = _align8(attrs_off + len(body))
+    rec = bytearray(record_size)
     rec[0:4] = b"FILE"
-    struct.pack_into("<HHQHHHHIIQH", rec, 4, 0x30, usa_count, 0, 1, 1, attrs_off, flags, used, REC, base, 0)
+    struct.pack_into("<HHQHHHHIIQH", rec, 4, 0x30, usa_count, 0, 1, 1, attrs_off, flags, used, record_size, base, 0)
     rec[attrs_off:attrs_off + len(body)] = body
     usn = b"\x07\x00"
     rec[0x30:0x32] = usn
     for i in range(usa_count - 1):
-        end = (i + 1) * 512
-        rec[0x32 + 2 * i:0x34 + 2 * i] = rec[end - 2:end]  # guarda o original
+        end = (i + 1) * sector_size
+        rec[0x32 + 2 * i:0x34 + 2 * i] = rec[end - 2:end]
         rec[end - 2:end] = usn if not (corrupt_fixup and i == 1) else b"\xff\xff"
     return bytes(rec)
 
@@ -110,6 +109,13 @@ def test_fixups_ok_and_corrupt():
     bad = bytearray(record([std_info()], corrupt_fixup=True))
     assert not mft.apply_fixups(bad)
     assert mft.parse_record(bytearray(bad)) is None
+
+def test_fixups_support_4kn_sector_records():
+    raw = record([std_info(), file_name(5, "4kn.bin"), data_resident(b"ok")],
+                 sector_size=4096, record_size=4096)
+    assert mft.apply_fixups(bytearray(raw), 4096)
+    assert mft.parse_record(bytearray(raw), sector_size=4096) is not None
+    assert not mft.apply_fixups(bytearray(raw), 512)
 
 
 def test_parse_record_fields():
