@@ -25,6 +25,10 @@ em desfragmentadores clássicos para PC.
 |---|
 | ![Tema AMOLED: fundo preto puro, ideal para telas OLED](docs/screenshot-amoled.png) |
 
+| Aba Saúde dos discos (estilo CrystalDiskInfo) |
+|---|
+| ![Saúde de cada HD e SSD: estado, temperatura, tempo ligado e atributos S.M.A.R.T.](docs/screenshot-health.png) |
+
 > As capturas usam o **modo demo** (volumes simulados), então nenhum disco real foi tocado. Para refazê-las:
 > `tools/make_screenshots.py`.
 
@@ -70,6 +74,7 @@ unfrag --demo defrag C: --mode freespace
 | Lista de arquivos fragmentados, ordenável | ✔ | — |
 | Proteção para SSD (não desfragmenta, a menos que forçado) | ✔ | `--force-ssd` |
 | **Otimizar SSD (TRIM):** a manutenção certa para SSD, sem mover nem reescrever arquivos | **Otimizar SSD** | `unfrag trim C:` |
+| **Saúde dos discos (como o CrystalDiskInfo):** estado, temperatura, tempo ligado, ciclos de energia, vida gasta do SSD, erros e atributos S.M.A.R.T. | **Saúde** | `unfrag health [-a] [--json]` |
 | Leitura direta da MFT para analisar mais rápido | Opções | `--mft` / `--no-mft` |
 | Threads de leitura da análise (1–64; 0 = automático) | Opções | `--threads N` |
 | Só executar se a fragmentação for ≥ X% | ✔ | `--min-frag 10` |
@@ -109,6 +114,7 @@ documentação de *Defragmenting Files*:
 * `FSCTL_MOVE_FILE`: o próprio NTFS move os clusters e mantém a integridade dos dados;
 * `IOCTL_STORAGE_QUERY_PROPERTY`: detecta SSD (sem penalidade de seek; se o driver não responde, usa o suporte a TRIM);
 * `defrag.exe /L`: o TRIM do espaço livre (o mesmo da "Otimização de unidades" do Windows), usado só em SSD.
+* `Get-PhysicalDisk`, `Get-StorageReliabilityCounter` e WMI `MSStorageDriver_ATAPISmartData` (somente leitura, por PowerShell): saúde, temperatura, horas ligado e tabela S.M.A.R.T. da aba *Saúde*.
 
 O algoritmo (`src/unfrag/engine.py`) é próprio:
 
@@ -160,6 +166,7 @@ unfrag defrag  C: [--mode defrag|quick|freespace] [--path PASTA] [--no-recurse]
                   [--force-ssd] [--skip-battery] [--exclude APP.EXE] [--shutdown]
                   [--full-rescan] [--threads N] [--mft | --no-mft] [--notify]
 unfrag trim    C: [--skip-battery] [--exclude APP.EXE] [--shutdown] [--notify]   # otimização de SSD
+unfrag health  [--attributes] [--json]                                            # saúde dos discos (S.M.A.R.T.)
 unfrag schedule create|delete C: [--frequency diária|semanal|mensal] [--time 03:00]
                   [--mode quick|defrag|freespace|trim] [--move-large MB] [--dry-run]
 unfrag gui
@@ -171,8 +178,8 @@ Códigos de saída (úteis em scripts e tarefas agendadas):
 | Código | Significado |
 |---|---|
 | `0` | tudo certo |
-| `1` | terminou, mas com falhas (arquivos que não puderam ser movidos, TRIM que falhou) |
-| `2` | não executou por erro de uso: unidade inexistente ou não suportada, caminho inválido, sem Administrador |
+| `1` | terminou, mas com falhas (arquivos que não puderam ser movidos, TRIM que falhou); em `health`, algum disco está em Atenção ou Ruim |
+| `2` | não executou por erro de uso: unidade inexistente ou não suportada, caminho inválido, sem Administrador; em `health`, a leitura dos discos falhou |
 | `3` | não executou por proteção: na bateria ou com um programa da lista `--exclude` aberto |
 | `4` | SSD não desfragmentado (use `trim`), ou TRIM que não se aplica (HDD) |
 | `130` | cancelado com Ctrl+C |
@@ -194,16 +201,24 @@ unfrag schedule create E: --frequency semanal --time 03:00 --mode trim   # SSD
   disco pode encontrar falhas de hardware ou de energia.
 * **Testes automatizados:** o motor (algoritmo, mapa livre, cancelamento, falhas, hard links, estado
   desatualizado, invariantes de integridade) é testado com um volume simulado, e a interface tem testes de
-  fumaça (160 testes passam com interface gráfica; 121 sem ela). Eles cobrem também SSD/TRIM, o agendador, a
-  leitura da MFT com registros corrompidos, as configurações e a memória do estado da janela.
+  fumaça (187 testes passam com interface gráfica; 142 sem ela). Eles cobrem também SSD/TRIM, o agendador, a
+  leitura da MFT com registros corrompidos, as configurações, a memória do estado da janela e a leitura e
+  avaliação do S.M.A.R.T. (com blocos de dados montados byte a byte, no formato documentado).
 * **Validação no Windows:** o workflow [`validar-no-windows`](.github/workflows/validate.yml) roda o programa de
   verdade em um Windows com NTFS, como administrador: compara a leitura da MFT com o método clássico, cria uma
   pasta de teste com arquivos fragmentados de propósito, desfragmenta e confere o SHA-256 de cada arquivo antes
   e depois, e testa a tarefa de início com o Windows. Também confere a detecção de SSD, o TRIM de verdade, a
   recusa de caminhos de outra unidade, caminhos com mais de 260 caracteres e a janela (maximizar, esconder na
-  bandeja, restaurar, sair e reabrir). Isso roda em uma máquina virtual do GitHub, então **não
+  bandeja, restaurar, sair e reabrir) e a leitura de saúde dos discos (PowerShell e WMI). Isso roda em uma máquina virtual do GitHub, então **não
   substitui** testes em discos e hardware variados: comece por `analyze` e por uma pasta de teste (`--path`)
   antes de desfragmentar a unidade inteira.
+* **Saúde dos discos:** a aba *Saúde* e o `unfrag health` só **leem** informações (`Get-PhysicalDisk`,
+  `Get-StorageReliabilityCounter` e WMI `MSStorageDriver_ATAPISmartData`, por um PowerShell sem janela); nada é
+  escrito nos discos nem enviado pela rede. Precisam de Administrador. Discos NVMe mostram os contadores do
+  Windows (temperatura, horas, vida gasta), mas não a tabela S.M.A.R.T. detalhada, que o Windows só entrega para
+  ATA/SATA. Discos virtuais, USB e alguns RAID não informam nada disso (o programa avisa). O estado "Bom" vem de
+  regras simples (como as do CrystalDiskInfo: setores realocados ou pendentes, limites do fabricante,
+  temperatura, vida do SSD) e **não é garantia**: faça backup mesmo com todos os discos em "Bom".
 * **SSD:** a desfragmentação é desnecessária e reduz a vida útil. O app recusa desfragmentar SSD (a checagem
   vem antes da análise) e oferece a **otimização TRIM** no lugar. Só `--force-ssd` (ou a opção em Opções, que
   vale só até fechar o programa) ignora isso. Se o tipo da unidade não puder ser identificado, o relatório avisa.
@@ -238,6 +253,7 @@ Estrutura de `src/unfrag/`:
 | `gui.py`, `widgets.py` | interface Tkinter (cartões, abas, botões desenhados em Canvas) |
 | `tray.py`, `notify.py`, `single.py`, `startup.py` | bandeja, avisos, instância única, início com o Windows |
 | `updater.py` | verificação de versão no GitHub e abertura da página da release |
+| `health.py` | saúde dos discos: leitura do S.M.A.R.T., avaliação e coleta via PowerShell/WMI |
 | `scheduler.py`, `system.py`, `cli.py` | agendamento, utilidades e linha de comando |
 
 Ferramentas em `tools/`: `make_icon.py` (gera o ícone), `make_screenshots.py` (gera as capturas) e

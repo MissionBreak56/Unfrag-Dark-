@@ -3,6 +3,12 @@
 Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção como texto da release no GitHub:
 **ao subir uma versão nova, escreva aqui o que mudou.**
 
+## v0.5.0
+- **Novo:** aba **Saúde** com a saúde de cada HD e SSD, no estilo do CrystalDiskInfo: estado (Bom, Atenção, Ruim), temperatura, **tempo ligado** (em horas e em anos, meses e dias), ciclos de energia, vida gasta do SSD, erros de leitura e escrita, tipo, capacidade e a tabela de atributos S.M.A.R.T. com os problemas destacados.
+- **Novo:** comando `unfrag health` (`--attributes` mostra a tabela S.M.A.R.T., `--json` para scripts); o código de saída é 1 se algum disco estiver em Atenção ou Ruim.
+- A aba lê os discos ao ser aberta (e de novo se os dados tiverem mais de 2 minutos), segue a unidade escolhida na lista e tem o botão *Atualizar*. Tudo é somente leitura, via PowerShell e WMI do Windows, e exige Administrador. Discos virtuais, USB e alguns controladores RAID não informam temperatura nem S.M.A.R.T.
+- Validado no Windows real do CI (leitura dos discos, letras das unidades e formato da resposta); a leitura de S.M.A.R.T. de discos físicos foi testada com dados simulados no formato documentado.
+
 ## v0.4.0
 - **Novo:** tempo restante estimado na análise e na desfragmentação (janela e linha de comando); as pausas não contam.
 - **Novo:** botão **Pausar / Retomar**; o Parar continua funcionando durante a pausa.

@@ -318,7 +318,8 @@ def parse_payload(text: str) -> List[DiskHealth]:
         t = _int(r.get("Temp"))
         d.temperature = t if t is not None and 0 < t < 150 else None
         w = _int(r.get("Wear"))
-        d.wear = min(100, max(0, w)) if w is not None else None
+        # "vida gasta" só faz sentido em SSD (num disco virtual o Windows devolve 0)
+        d.wear = min(100, max(0, w)) if w is not None and d.media == "SSD" else None
         d.power_on_hours = _int(r.get("Hours"))
         d.power_cycles = _int(r.get("Cycles"))
         d.read_errors = _int(r.get("ReadErr"))
@@ -333,6 +334,7 @@ def parse_payload(text: str) -> List[DiskHealth]:
 
 PS_SCRIPT = r"""
 $ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $letters = @{}
 Get-Partition | Where-Object { $_.DriveLetter } | ForEach-Object {

@@ -95,6 +95,15 @@ def test_parse_payload_orders_disks_and_skips_garbage():
         health.parse_payload("{cortado")
 
 
+def test_wear_only_counts_for_ssd():
+    (virt,) = health.parse_payload(payload(row(Media="Unspecified", Bus="SAS", Wear=0)))   # disco virtual do CI
+    assert virt.wear is None and virt.status == GOOD
+    (hdd,) = health.parse_payload(payload(row(Media="HDD", Wear=7)))
+    assert hdd.wear is None
+    (ssd,) = health.parse_payload(payload(row(Media="SSD", Wear=0)))
+    assert ssd.wear == 0                                                                   # SSD novo: 0% é verdade
+
+
 def test_ssd_wear_comes_from_smart_when_windows_does_not_say():
     ssd = [(177, 88, 88, 104, 0), (9, 94, 94, 6120, 0)]
     smart = [{"Number": 1, "Data": base64.b64encode(smart_block(ssd)).decode(), "Predict": None}]
