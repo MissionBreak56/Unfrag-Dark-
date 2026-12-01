@@ -348,9 +348,23 @@ class Engine:
         done = 0
         try:
             while done < clusters:
+                # Pausa/cancelamento em cada bloco limita a latência de resposta sem
+                # interromper uma chamada WinAPI no meio de uma movimentação.
+                self._check_cancel()
                 n = min(self.chunk, clusters - done)
                 self.backend.move_clusters(f.path, first_vcn + done, target + done, n)
                 done += n
+        except Cancelled:
+            # Um ou mais blocos já podem ter sido movidos. Atualiza o estado real
+            # antes de propagar o cancelamento para não deixar o mapa local obsoleto.
+            if done:
+                report.clusters_moved += done
+                self._touched.add(f.path)
+                try:
+                    self._resync(f.path)
+                except (MoveError, OSError) as exc:
+                    report.failed.append((f.path, "cancelado após movimentação parcial; ressincronização falhou: %s" % exc))
+            raise
         except (MoveError, OSError) as exc:
             report.failed.append((f.path, str(exc)))
             self._resync(f.path)

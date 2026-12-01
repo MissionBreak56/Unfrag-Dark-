@@ -163,6 +163,32 @@ def test_cancel_stops_cleanly():
     vol.check_invariants()
 
 
+def test_cancel_during_chunked_move_resyncs_partial_state():
+    vol = FakeVolume(100)
+    vol.add_file("C:\\fragmented.bin", [10, 11, 20, 21])
+    ev = threading.Event()
+    original_move = vol.move_clusters
+    calls = []
+
+    def move_then_cancel(path, start_vcn, target_lcn, count):
+        original_move(path, start_vcn, target_lcn, count)
+        calls.append(count)
+        if len(calls) == 1:
+            ev.set()
+
+    vol.move_clusters = move_then_cancel
+    eng = Engine(vol, cancel=ev, chunk=2)
+    rep = eng.defragment(Options())
+
+    assert rep.cancelled
+    assert calls == [2]
+    assert rep.clusters_moved == 2
+    assert vol.get_file("C:\\fragmented.bin").clusters == 4
+    assert eng.files["C:\\fragmented.bin"].fragments == 2
+    assert eng.free.runs() == FreeMap.from_bitmap(vol.read_bitmap(), vol.total_clusters).runs()
+    vol.check_invariants()
+
+
 def test_path_restriction():
     vol = FakeVolume.demo(seed=1)
     docs = [p for p in vol.files if "\\Documents\\" in p]
