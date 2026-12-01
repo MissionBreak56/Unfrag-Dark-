@@ -6,6 +6,7 @@
 - **Desinstalação:** remoção seletiva de tarefas na pasta exclusiva `\\UnfragDark`, sem tocar em tarefas de outros programas; falhas ficam registradas.
 - **Cancelamento:** verificação entre blocos e ressincronização após movimentação parcial.
 - **Testes:** cobertura para fixups 4Kn, cancelamento durante movimentação e limpeza seletiva de tarefas.
+- **Limitações conhecidas:** esta release não inclui execução real do BootDefrag offline nem a decomposição completa da GUI em controllers/views; ambos exigem implementação e validação próprias, sem ativar mecanismos de boot não verificados.
 
 
 Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção como texto da release no GitHub:
