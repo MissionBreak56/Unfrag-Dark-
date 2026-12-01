@@ -217,6 +217,8 @@ def test_diskmap_states():
 
 
 def test_scheduler_args():
+    startup = scheduler.build_create_args("C", "quick", "inicialização", "")
+    assert "ONSTART" in startup and "/ST" not in startup and "0002:00" in startup
     a = scheduler.build_create_args("c:", "quick", "semanal", "03:30")
     assert a[:3] == ["schtasks", "/Create", "/F"]
     assert "UnfragDark\\C-weekly" in a and "WEEKLY" in a and "03:30" in a and "HIGHEST" in a

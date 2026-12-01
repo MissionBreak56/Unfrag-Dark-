@@ -21,7 +21,7 @@ import time
 import tkinter as tk
 from typing import Callable, List, Optional, Tuple
 
-from . import __version__, palette
+from . import __version__, palette, scheduler
 from .system import NO_WINDOW
 from .widgets import rounded_points
 
@@ -175,6 +175,13 @@ def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> N
 
 
 def uninstall(dest: str, delete_settings: bool, log: Callable[[str], None]) -> None:
+    log("Removendo tarefas agendadas do Unfrag Dark…")
+    try:
+        removed = scheduler.delete_managed_tasks()
+        log("Tarefas agendadas removidas: %d" % len(removed))
+    except Exception as exc:
+        # A desinstalação dos arquivos continua; a falha fica explícita para limpeza manual.
+        log("Aviso: não foi possível remover todas as tarefas agendadas: %s" % exc)
     log("Removendo atalhos…")
     for link in (os.path.join(start_menu_dir(), APP_NAME + ".lnk"),
                  os.path.join(start_menu_dir(), "Desinstalar " + APP_NAME + ".lnk"),

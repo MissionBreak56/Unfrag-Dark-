@@ -130,6 +130,26 @@ def test_scheduler_command_includes_notify():
     args = scheduler.build_create_args("C", "quick", "weekly", "03:00", [])
     assert "--notify" in " ".join(args)
 
+def test_delete_managed_tasks_only_removes_unfrag_folder(monkeypatch):
+    import subprocess
+    from unfrag import scheduler
+    monkeypatch.setattr(scheduler.sys, "platform", "win32")
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[1:4] == ["/Query", "/FO", "CSV"]:
+            output = '"TaskName","Next Run Time","Status"\\r\\n'
+            output += '"\\\\UnfragDark\\\\C-weekly","N/A","Ready"\\r\\n'
+            output += '"\\\\Microsoft\\\\Windows\\\\Update","N/A","Ready"\\r\\n'
+            return subprocess.CompletedProcess(args, 0, output, "")
+        return subprocess.CompletedProcess(args, 0, "SUCCESS", "")
+
+    monkeypatch.setattr(scheduler.subprocess, "run", fake_run)
+    removed = scheduler.delete_managed_tasks()
+    assert removed == ["\\\\UnfragDark\\\\C-weekly"]
+    assert len(calls) == 2 and calls[1][-1] == "\\\\UnfragDark\\\\C-weekly"
+
 
 def test_unopenable_files_are_skipped_not_failed():
     """Com a leitura da MFT aparecem arquivos travados que o método clássico já marcava como inacessíveis:

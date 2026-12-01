@@ -1,5 +1,13 @@
 # Histórico de mudanças
 
+## v0.8.0
+- **MFT/4Kn:** o Update Sequence Array passa a usar o tamanho lógico do setor informado pelo NTFS; geometrias incompatíveis são recusadas e usam o método clássico.
+- **Agendamento:** tarefas `ONSTART` não exigem horário que o Agendador ignora.
+- **Desinstalação:** remoção seletiva de tarefas na pasta exclusiva `\\UnfragDark`, sem tocar em tarefas de outros programas; falhas ficam registradas.
+- **Cancelamento:** verificação entre blocos e ressincronização após movimentação parcial.
+- **Testes:** cobertura para fixups 4Kn, cancelamento durante movimentação e limpeza seletiva de tarefas.
+
+
 Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção como texto da release no GitHub:
 **ao subir uma versão nova, escreva aqui o que mudou.**
 

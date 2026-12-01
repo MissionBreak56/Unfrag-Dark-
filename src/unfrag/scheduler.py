@@ -1,6 +1,8 @@
 """Agendamento via Agendador de Tarefas do Windows (schtasks)."""
 from __future__ import annotations
 
+import csv
+import io
 import re
 import subprocess
 import sys
@@ -40,10 +42,11 @@ def build_create_args(letter: str, mode: str, frequency: str, time_hhmm: str,
         raise ValueError("modo inválido: %r (use %s)" % (mode, ", ".join(MODES)))
     if frequency not in FREQUENCIES and frequency.upper() not in FREQUENCIES.values():
         raise ValueError("frequência inválida: %r" % frequency)
-    if not _TIME.match(time_hhmm.strip()):
+    sc = FREQUENCIES.get(frequency, frequency).upper()
+    # ONSTART não usa /ST; não exija um horário que o Agendador ignora.
+    if sc != "ONSTART" and not _TIME.match(time_hhmm.strip()):
         raise ValueError("horário inválido: %r (use HH:MM, por exemplo 03:00)" % time_hhmm)
     time_hhmm = time_hhmm.strip()
-    sc = FREQUENCIES.get(frequency, frequency).upper()
     if mode == "trim":
         cmd = "%s trim %s: --skip-battery --notify" % (_app_command(), drive)
     else:
@@ -57,6 +60,31 @@ def build_create_args(letter: str, mode: str, frequency: str, time_hhmm: str,
 
 def build_delete_args(letter: str, frequency: str) -> List[str]:
     return ["schtasks", "/Delete", "/F", "/TN", task_name(letter, frequency)]
+
+
+def delete_managed_tasks() -> List[str]:
+    """Remove somente tarefas na pasta exclusiva do Unfrag Dark."""
+    if sys.platform != "win32":
+        return []
+    res = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"],
+                         capture_output=True, text=True, creationflags=NO_WINDOW)
+    output = res.stdout or ""
+    if res.returncode != 0 and not output.strip():
+        error = (res.stderr or "").strip()
+        if "no tasks" in error.lower() or "nenhuma tarefa" in error.lower():
+            return []
+        raise RuntimeError(error or "não foi possível consultar as tarefas agendadas")
+    removed: List[str] = []
+    for row in csv.reader(io.StringIO(output)):
+        if not row:
+            continue
+        name = row[0].strip().strip('"')
+        normalized = name.replace("/", "\\").rstrip("\\").lower()
+        if not normalized.startswith("\\unfragdark\\"):
+            continue
+        run(["schtasks", "/Delete", "/F", "/TN", name])
+        removed.append(name)
+    return removed
 
 
 def run(args: List[str]) -> str:

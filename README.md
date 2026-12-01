@@ -41,8 +41,7 @@ em desfragmentadores clássicos para PC.
   precisar de senha de administrador (fica em `%LOCALAPPDATA%\Programs\Unfrag Dark`). Cria atalhos no Menu
   Iniciar e, se você marcar, na Área de Trabalho, e aparece em "Aplicativos instalados". Para remover, use o
   atalho *Desinstalar Unfrag Dark* ou o próprio Windows. A desinstalação mantém as suas configurações, a menos
-  que você marque a opção de apagá-las. Tarefas agendadas criadas pelo programa não são removidas
-  automaticamente (ficam no Agendador de Tarefas).
+  que você marque a opção de apagá-las. Tarefas agendadas na pasta exclusiva `\\UnfragDark` são removidas durante a desinstalação; se o Windows negar a remoção, o aviso fica no log para limpeza manual.
 * **Atualização automática:** quem instalou pelo `UnfragSetup.exe` vê o botão **Atualizar agora** quando sai
   uma versão nova. O programa baixa o instalador da release, confere o SHA-256 com o `SHA256SUMS.txt` da mesma
   release, fecha, atualiza e reabre. Suas configurações e atalhos são mantidos. A verificação protege contra
