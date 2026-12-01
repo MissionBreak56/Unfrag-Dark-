@@ -37,6 +37,12 @@ em desfragmentadores clássicos para PC.
 * **Executáveis:** em [Releases](https://github.com/MissionBreak56/Unfrag-Dark-/releases) ou em
   *Actions → build → Artifacts* (`UnfragDark.exe` = interface gráfica, `unfrag.exe` = linha de comando).
   Os dois pedem permissão de administrador (UAC), que a API de desfragmentação exige.
+* **Instalador (`UnfragSetup.exe`):** instala o programa com as cores e os cantos arredondados do app, sem
+  precisar de senha de administrador (fica em `%LOCALAPPDATA%\Programs\Unfrag Dark`). Cria atalhos no Menu
+  Iniciar e, se você marcar, na Área de Trabalho, e aparece em "Aplicativos instalados". Para remover, use o
+  atalho *Desinstalar Unfrag Dark* ou o próprio Windows. A desinstalação mantém as suas configurações, a menos
+  que você marque a opção de apagá-las. Tarefas agendadas criadas pelo programa não são removidas
+  automaticamente (ficam no Agendador de Tarefas).
 * **Pelo Python** (3.10+):
 
 ```bat

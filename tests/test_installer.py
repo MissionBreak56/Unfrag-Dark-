@@ -1,0 +1,216 @@
+"""Instalador: cópia, atalhos, registro, desinstalação e a janela (cores e cantos arredondados)."""
+import os
+
+import pytest
+
+from unfrag import installer
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """Isola pastas do usuário (LOCALAPPDATA, APPDATA, Área de Trabalho) em tmp_path."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setattr(installer.os.path, "expanduser", lambda p: str(tmp_path / "home") if p == "~" else p)
+    src = tmp_path / "src"
+    src.mkdir()
+    for f in ("UnfragDark.exe", "unfrag.exe"):
+        (src / f).write_bytes(b"MZ" + f.encode())
+    return tmp_path, str(src)
+
+
+def test_find_payload(env):
+    tmp, src = env
+    assert installer.find_payload(src) == src
+    assert installer.find_payload(str(tmp / "vazio")) is None
+    (tmp / "vazio").mkdir()
+    (tmp / "vazio" / "UnfragDark.exe").write_bytes(b"x")          # falta o unfrag.exe
+    assert installer.find_payload(str(tmp / "vazio")) is None
+
+
+def test_default_dir_is_per_user_and_no_admin(env):
+    tmp, _ = env
+    assert installer.default_dir() == os.path.join(str(tmp / "local"), "Programs", "Unfrag Dark")
+    assert installer.start_menu_dir().startswith(str(tmp / "roaming"))
+
+
+def test_copy_payload_replaces_old_files_atomically(env):
+    tmp, src = env
+    dest = installer.default_dir()
+    os.makedirs(dest)
+    with open(os.path.join(dest, "unfrag.exe"), "wb") as fh:
+        fh.write(b"versao antiga")
+    written = installer.copy_payload(src, dest)
+    assert len(written) == 2
+    with open(os.path.join(dest, "unfrag.exe"), "rb") as fh:
+        assert fh.read() == b"MZunfrag.exe"
+    assert not [f for f in os.listdir(dest) if f.endswith(".new")]  # nada temporário sobrando
+
+
+def test_install_creates_everything_and_logs_each_step(env, monkeypatch):
+    tmp, src = env
+    dest = installer.default_dir()
+    registered = []
+    monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: registered.append(d))
+    steps = []
+    installer.install(dest, src, True, steps.append)
+    assert os.path.isfile(os.path.join(dest, "UnfragDark.exe"))
+    assert os.path.isfile(os.path.join(dest, "unfrag.exe"))
+    assert os.path.isfile(os.path.join(dest, "uninstall.exe"))       # o instalador vira desinstalador
+    menu = installer.start_menu_dir()
+    assert os.path.exists(os.path.join(menu, "Unfrag Dark.lnk"))
+    assert os.path.exists(os.path.join(menu, "Desinstalar Unfrag Dark.lnk"))
+    assert os.path.exists(os.path.join(installer.desktop_dir(), "Unfrag Dark.lnk"))
+    assert registered == [dest]
+    assert len(steps) == 5 and steps[0].startswith("Copiando")       # 5 passos com atalho na área de trabalho
+
+
+def test_install_without_desktop_shortcut(env, monkeypatch):
+    _, src = env
+    monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
+    steps = []
+    installer.install(installer.default_dir(), src, False, steps.append)
+    assert not os.path.exists(os.path.join(installer.desktop_dir(), "Unfrag Dark.lnk"))
+    assert len(steps) == 4
+
+
+def test_uninstall_removes_program_shortcuts_and_keeps_settings(env, monkeypatch):
+    tmp, src = env
+    monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
+    dest = installer.default_dir()
+    installer.install(dest, src, True, lambda t: None)
+    settings = installer.settings_dir()
+    os.makedirs(settings)
+    with open(os.path.join(settings, "settings.json"), "w") as fh:
+        fh.write("{}")
+    removed = []
+    monkeypatch.setattr(installer, "unregister_uninstall", lambda: removed.append(1))
+    steps = []
+    installer.uninstall(dest, False, steps.append)
+    assert not os.path.exists(dest)
+    assert not os.path.exists(installer.start_menu_dir())
+    assert not os.path.exists(os.path.join(installer.desktop_dir(), "Unfrag Dark.lnk"))
+    assert removed == [1]
+    assert os.path.exists(os.path.join(settings, "settings.json"))   # padrão: mantém as configurações
+
+
+def test_uninstall_can_delete_settings(env, monkeypatch):
+    _, src = env
+    monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
+    monkeypatch.setattr(installer, "unregister_uninstall", lambda: None)
+    dest = installer.default_dir()
+    installer.install(dest, src, False, lambda t: None)
+    os.makedirs(installer.settings_dir())
+    installer.uninstall(dest, True, lambda t: None)
+    assert not os.path.exists(installer.settings_dir())
+
+
+def test_uninstall_when_files_are_already_gone(env, monkeypatch):
+    monkeypatch.setattr(installer, "unregister_uninstall", lambda: None)
+    installer.uninstall(str(env[0] / "nunca-existiu"), False, lambda t: None)   # não pode quebrar
+
+
+def test_shortcut_script_escapes_quotes_and_targets_the_right_file():
+    s = installer.shortcut_script(r"C:\Users\Ana's\Start\Unfrag Dark.lnk", r"C:\P\UnfragDark.exe", r"C:\P", "Oi 'x'")
+    assert "CreateShortcut('C:\\Users\\Ana''s\\Start\\Unfrag Dark.lnk')" in s
+    assert "$s.TargetPath='C:\\P\\UnfragDark.exe'" in s
+    assert "$s.Description='Oi ''x'''" in s
+
+
+def test_create_shortcut_writes_a_marker_off_windows(env, monkeypatch):
+    tmp, _ = env
+    monkeypatch.setattr(installer, "IS_WINDOWS", False)
+    link = str(tmp / "a" / "x.lnk")
+    installer.create_shortcut(link, "alvo.exe", "pasta", "d")
+    assert open(link, encoding="utf-8").read() == "alvo.exe"
+
+
+def test_register_is_a_noop_off_windows(monkeypatch):
+    monkeypatch.setattr(installer, "IS_WINDOWS", False)
+    installer.register_uninstall("C:\\x")       # não pode importar winreg nem falhar
+    installer.unregister_uninstall()
+
+
+def test_remove_tree_keeps_what_is_asked(tmp_path):
+    d = tmp_path / "app"
+    (d / "sub").mkdir(parents=True)
+    (d / "sub" / "a.txt").write_text("x")
+    (d / "keep.txt").write_text("k")
+    installer.remove_tree(str(d), keep=str(d / "keep.txt"))
+    assert (d / "keep.txt").exists() and not (d / "sub").exists()
+    installer.remove_tree(str(tmp_path / "nada"))  # inexistente: sem erro
+
+
+# ---- janela ---------------------------------------------------------------------------------------
+def _tk_or_skip():
+    import tkinter as tk
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("sem display")
+    return root
+
+
+def test_window_uses_app_palette_and_rounded_card(env):
+    _, src = env
+    root = _tk_or_skip()
+    try:
+        from unfrag import palette
+        w = installer.InstallerWindow(root, False, src)
+        root.update()
+        assert w.c["panel"] == palette.full(palette.DEFAULT_BASE)["panel"]
+        # cartão arredondado: o polígono tem cantos (mais pontos que um retângulo de 4 vértices)
+        polys = [i for i in w.canvas.find_all() if w.canvas.type(i) == "polygon"]
+        assert polys and len(w.canvas.coords(polys[0])) > 8
+        assert w.canvas.itemcget(polys[0], "fill") == w.c["panel"]
+    finally:
+        root.destroy()
+
+
+def test_window_welcome_then_error_when_payload_missing(env, monkeypatch, tmp_path):
+    root = _tk_or_skip()
+    try:
+        monkeypatch.setattr(installer, "payload_dir", lambda: str(tmp_path / "nada"))
+        w = installer.InstallerWindow(root, False, None)   # sem arquivos ao lado: mensagem clara
+        root.update()
+        labels = [c.cget("text") for c in w.body.winfo_children() if c.winfo_class() == "Label"]
+        assert any("não encontrados" in t for t in labels)
+    finally:
+        root.destroy()
+
+
+def test_window_install_flow_with_background_thread(env, monkeypatch):
+    _, src = env
+    root = _tk_or_skip()
+    try:
+        import time
+        monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
+        w = installer.InstallerWindow(root, False, src)
+        w.desktop.set(False)
+        w.start_install()
+        end = time.time() + 10
+        while time.time() < end and not os.path.isfile(os.path.join(w.dest, "uninstall.exe")):
+            root.update()
+            time.sleep(0.02)
+        end = time.time() + 5
+        while time.time() < end:  # espera a tela final
+            root.update()
+            time.sleep(0.02)
+            if any("concluída" in c.cget("text") for c in w.body.winfo_children() if c.winfo_class() == "Label"):
+                break
+        labels = [c.cget("text") for c in w.body.winfo_children() if c.winfo_class() == "Label"]
+        assert any("Instalação concluída" in t for t in labels)
+    finally:
+        root.destroy()
+
+
+def test_window_uninstall_mode_offers_settings_choice(env):
+    root = _tk_or_skip()
+    try:
+        w = installer.InstallerWindow(root, True, None)
+        root.update()
+        texts = [c.cget("text") for c in w.body.winfo_children() if c.winfo_class() in ("Label", "Checkbutton")]
+        assert any("Remover o Unfrag Dark" in t for t in texts)
+        assert any("configurações" in t for t in texts)
+    finally:
+        root.destroy()

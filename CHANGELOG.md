@@ -3,6 +3,11 @@
 Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção como texto da release no GitHub:
 **ao subir uma versão nova, escreva aqui o que mudou.**
 
+## v0.6.0
+- **Novo:** instalador para Windows, `UnfragSetup.exe`, com as cores do app e cantos arredondados. Instala por usuário (sem senha de administrador), cria atalhos no Menu Iniciar e na Área de Trabalho (opcional) e registra o programa em "Aplicativos instalados". A desinstalação mantém as configurações, a menos que o usuário escolha apagá-las.
+- O mesmo instalador desinstala o programa (atalho *Desinstalar Unfrag Dark*).
+- A versão portátil (`UnfragDark.exe` e `unfrag.exe`) continua na release.
+
 ## v0.5.0
 - **Novo:** aba **Saúde** com a saúde de cada HD e SSD, no estilo do CrystalDiskInfo: estado (Bom, Atenção, Ruim), temperatura, **tempo ligado** (em horas e em anos, meses e dias), ciclos de energia, vida gasta do SSD, erros de leitura e escrita, tipo, capacidade e a tabela de atributos S.M.A.R.T. com os problemas destacados.
 - **Novo:** comando `unfrag health` (`--attributes` mostra a tabela S.M.A.R.T., `--json` para scripts); o código de saída é 1 se algum disco estiver em Atenção ou Ruim.

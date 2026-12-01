@@ -61,17 +61,45 @@ jobs:
           name: UnfragDark-windows
           path: dist/*.exe
 
+  setup:
+    # Instalador (UnfragSetup.exe): instala por usuário, com as cores e os cantos arredondados do app.
+    # Empacota UnfragDark.exe e unfrag.exe dentro dele.
+    needs: windows-exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: UnfragDark-windows
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller
+      - name: Instalador
+        run: pyinstaller --onefile --windowed --name UnfragSetup --icon src/unfrag/assets/icon.ico --add-binary "dist/UnfragDark.exe;." --add-binary "dist/unfrag.exe;." --paths src launcher_setup.py
+      - name: Smoke test (cópia e remoção em pasta temporária)
+        run: python tools/smoke_setup.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnfragSetup-windows
+          path: dist/UnfragSetup.exe
+
   release:
     # Release automática: ao subir na main uma versão (pyproject.toml) que ainda não tem release,
     # ou ao empurrar uma tag v*. Basta aumentar a versão para publicar.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-    needs: windows-exe
+    needs: [windows-exe, setup]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: UnfragDark-windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: UnfragSetup-windows
           path: dist
       - name: Checksums
         run: cd dist && sha256sum *.exe > SHA256SUMS.txt
@@ -90,7 +118,7 @@ jobs:
             echo "::error::CHANGELOG.md não tem a seção '## $TAG'. Descreva as mudanças dessa versão."
             exit 1
           fi
-          printf '\n---\nUnfragDark.exe (interface gráfica) e unfrag.exe (linha de comando). Ambos pedem execução como Administrador. Validado em Windows NTFS no CI, mas não em hardware variado: faça backup e comece por `unfrag analyze C:`. Use `--demo` para testar sem tocar em discos.\n' >> notes.md
+          printf '\n---\nUnfragDark.exe (interface gráfica) e unfrag.exe (linha de comando). Ambos pedem execução como Administrador. UnfragSetup.exe instala o programa só para o seu usuário (sem administrador). Validado em Windows NTFS no CI, mas não em hardware variado: faça backup e comece por `unfrag analyze C:`. Use `--demo` para testar sem tocar em discos.\n' >> notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Unfrag Dark $TAG" --notes-file notes.md
           else
