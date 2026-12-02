@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## v0.8.1
+- **Desinstalação:** corrige a remoção da pasta de instalação quando arquivos do próprio desinstalador ainda estão em uso; agenda a limpeza após o encerramento e repete tentativas por até 60 segundos.
+- **Versão:** sincroniza a versão exibida no aplicativo com a versão do pacote.
+- **Testes:** adiciona cobertura para o agendamento da limpeza adiada.
+
 ## v0.8.0
 - **MFT/4Kn:** o Update Sequence Array passa a usar o tamanho lógico do setor informado pelo NTFS; geometrias incompatíveis são recusadas e usam o método clássico.
 - **Agendamento:** tarefas `ONSTART` não exigem horário que o Agendador ignora.
