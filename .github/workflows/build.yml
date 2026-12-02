@@ -68,18 +68,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Confirmar que este é o commit atual da main
-        id: freshness
-        run: |
-          git fetch origin main
-          if [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "Release ignorada: existe um commit mais recente na main."
-          fi
       - uses: actions/download-artifact@v4
-        if: steps.freshness.outputs.current == 'true'
         with:
           name: UnfragDark-windows
           path: dist
@@ -104,7 +93,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Confirmar que este é o commit atual da main
+        id: freshness
+        run: |
+          git fetch origin main
+          if [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "Release ignorada: existe um commit mais recente na main."
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.freshness.outputs.current == 'true'
         with:
           name: UnfragDark-windows
           path: dist
