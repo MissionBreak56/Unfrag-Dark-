@@ -234,3 +234,21 @@ def test_window_uninstall_mode_offers_settings_choice(env):
         assert any("configurações" in t for t in texts)
     finally:
         root.destroy()
+
+
+def test_uninstall_shortcut_passes_uninstall_flag(env, monkeypatch):
+    _, src = env
+    monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
+    calls = []
+    monkeypatch.setattr(installer, "create_shortcut",
+                        lambda *args, **kwargs: calls.append((args, kwargs)))
+    installer.install(installer.default_dir(), src, False, lambda t: None)
+    uninstall_calls = [c for c in calls if "Desinstalar " in c[0][0]]
+    assert len(uninstall_calls) == 1
+    assert uninstall_calls[0][1]["arguments"] == "--uninstall"
+
+
+def test_shortcut_script_includes_uninstall_arguments():
+    s = installer.shortcut_script("uninstall.lnk", "uninstall.exe", "C:/App",
+                                  "Desinstalar", arguments="--uninstall")
+    assert "$s.Arguments='--uninstall'" in s
