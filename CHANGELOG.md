@@ -1,5 +1,9 @@
 # Histórico de mudanças
 
+## v0.8.2
+- **Desinstalador:** corrige o atalho do Menu Iniciar para iniciar `uninstall.exe` com `--uninstall`, abrindo a tela de remoção em vez da instalação.
+- **Testes:** verifica que o atalho de desinstalação contém o argumento correto.
+
 ## v0.8.1
 - **Desinstalação:** corrige a remoção da pasta de instalação quando arquivos do próprio desinstalador ainda estão em uso; agenda a limpeza após o encerramento e repete tentativas por até 60 segundos.
 - **Versão:** sincroniza a versão exibida no aplicativo com a versão do pacote.
