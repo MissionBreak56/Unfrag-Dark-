@@ -402,7 +402,9 @@ class App:
         if kind != "error":
             self.settings["last_update_check"] = time.time()
         if kind == "newer":
-            self.v_update_msg.set("Versão %s disponível. Use Baixar ou Atualizar agora." % tag)
+            action = ("Use Baixar ou Atualizar agora." if autoupdate.installed_dir() is not None
+                      else "Use o botão Baixar.")
+            self.v_update_msg.set("Versão %s disponível. %s" % (tag, action))
             if manual or tag != self.settings.get("ignored_version"):
                 self._update = (tag, url)
                 self._show_update_bar()
