@@ -1,5 +1,12 @@
 # Histórico de mudanças
 
+## v0.8.4
+- **Atualização transacional:** prepara e verifica os executáveis antes de tocar na instalação; mantém cópia dos arquivos anteriores e restaura o conjunto se a substituição falhar.
+- **Recuperação após interrupção:** grava um journal e backups fora dos executáveis; na próxima execução do instalador, detecta transações sem confirmação de commit e restaura a versão anterior.
+- **Integridade:** compara tamanho e SHA-256 dos arquivos preparados antes da substituição; preserva backups quando a recuperação não pode ser concluída.
+- **Testes:** cobre rollback após falha no meio da substituição, remoção de arquivos novos e recuperação de transação interrompida.
+
+
 ## v0.8.3
 - **Atualização automática:** corrige a espera pelo encerramento do processo no Windows de 64 bits e cancela a instalação quando o Windows não confirma que o app fechou.
 - **Recuperação:** mostra falhas de instalação após o fechamento do app, tenta um segundo método para reabrir o programa e informa o caminho para abertura manual quando necessário.
