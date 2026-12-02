@@ -16,6 +16,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -157,6 +158,42 @@ def remove_tree(path: str, keep: Optional[str] = None) -> None:
         pass  # ainda tem algo (ex.: o próprio uninstall.exe em uso): é apagado no fim
 
 
+
+def schedule_deferred_removal(path: str) -> None:
+    """Agenda a remoção da pasta após o Windows liberar executáveis em uso."""
+    if not IS_WINDOWS or not os.path.isdir(path):
+        return
+    # O .cmd fica fora da pasta instalada para que possa apagar a si próprio.
+    script = os.path.join(tempfile.gettempdir(), "unfrag-remove-%d.cmd" % os.getpid())
+    quoted_path = os.path.abspath(path).replace('"', '""')
+    content = (
+        "@echo off\r\n"
+        "for /L %%i in (1,1,60) do (\r\n"
+        "  rmdir /s /q \"" + quoted_path + "\"\r\n"
+        "  if not exist \"" + quoted_path + "\" goto done\r\n"
+        "  timeout /t 1 /nobreak >nul\r\n"
+        ")\r\n"
+        ":done\r\n"
+        "del /f /q \"%~f0\" >nul 2>&1\r\n"
+    )
+    with open(script, "w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
+    flags = (getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+             | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    try:
+        subprocess.Popen(["cmd.exe", "/d", "/c", script], cwd=tempfile.gettempdir(),
+                         creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    except Exception:
+        try:
+            os.remove(script)
+        except OSError:
+            pass
+        raise
+
+
 def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> None:
     log("Copiando os programas…")
     copy_payload(src, dest)
@@ -195,6 +232,9 @@ def uninstall(dest: str, delete_settings: bool, log: Callable[[str], None]) -> N
     unregister_uninstall()
     log("Apagando os arquivos do programa…")
     remove_tree(dest)
+    if IS_WINDOWS and os.path.isdir(dest):
+        log("Há arquivos em uso; agendando a remoção após o encerramento do desinstalador…")
+        schedule_deferred_removal(dest)
     if delete_settings:
         log("Apagando as configurações…")
         shutil.rmtree(settings_dir(), ignore_errors=True)
