@@ -242,3 +242,64 @@ def _labels(widget):
             out.append(c._text)
         out.extend(_labels(c))
     return out
+
+
+
+def test_wait_for_exit_does_not_treat_wait_failure_as_success(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    class Api:
+        def __init__(self, result=None):
+            self.result = result
+            self.calls = []
+        def __call__(self, *args):
+            self.calls.append(args)
+            return self.result
+
+    open_process = Api(123)
+    wait = Api(0xFFFFFFFF)  # WAIT_FAILED
+    close = Api(1)
+    get_error = Api(5)
+    kernel = SimpleNamespace(OpenProcess=open_process, WaitForSingleObject=wait,
+                             CloseHandle=close, GetLastError=get_error)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel), raising=False)
+    monkeypatch.setattr(installer, "IS_WINDOWS", True)
+    assert installer.wait_for_exit(4321, timeout=1) is False
+    assert close.calls == [(123,)]
+
+
+def test_wait_for_exit_recognizes_process_already_gone(monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    class Api:
+        def __init__(self, result=None):
+            self.result = result
+        def __call__(self, *args):
+            return self.result
+
+    kernel = SimpleNamespace(OpenProcess=Api(None), WaitForSingleObject=Api(0),
+                             CloseHandle=Api(1), GetLastError=Api(87))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel), raising=False)
+    monkeypatch.setattr(installer, "IS_WINDOWS", True)
+    assert installer.wait_for_exit(4321) is True
+
+
+def test_manual_update_check_does_not_open_github(monkeypatch, tmp_path):
+    from unfrag import gui
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    opened = []
+    monkeypatch.setattr(gui.updater, "open_page", lambda url: opened.append(url) or True)
+    root = _tk_or_skip()
+    try:
+        app = gui.App(root, demo=True)
+        app._on_update_result(("newer", "v9.9.9",
+                               "https://github.com/x/y/releases/tag/v9.9.9"), True)
+        assert opened == []
+        assert "Use Baixar ou Atualizar agora" in app.v_update_msg.get()
+        app._on_update_result(("current", "v0.8.2", None), True)
+        assert opened == []
+        assert "versão mais recente" in app.v_update_msg.get()
+    finally:
+        root.destroy()
