@@ -94,6 +94,26 @@ def test_uninstall_removes_program_shortcuts_and_keeps_settings(env, monkeypatch
     assert os.path.exists(os.path.join(settings, "settings.json"))   # padrão: mantém as configurações
 
 
+
+def test_deferred_removal_script_retries_until_install_dir_is_removed(env, monkeypatch, tmp_path):
+    _, _ = env
+    dest = str(tmp_path / "locked-app")
+    os.makedirs(dest)
+    monkeypatch.setattr(installer, "IS_WINDOWS", True)
+    monkeypatch.setattr(installer.tempfile, "gettempdir", lambda: str(tmp_path))
+    launched = []
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **kw: launched.append((a, kw)))
+    installer.schedule_deferred_removal(dest)
+    assert len(launched) == 1
+    args, kwargs = launched[0]
+    assert args[0][:4] == ["cmd.exe", "/d", "/c", os.path.join(str(tmp_path), "unfrag-remove-%d.cmd" % os.getpid())]
+    assert kwargs["creationflags"] != 0
+    script = open(args[0][3], encoding="utf-8").read()
+    assert "for /L %%i in (1,1,60)" in script
+    assert 'rmdir /s /q "' + dest + '"' in script
+    assert "timeout /t 1" in script
+
+
 def test_uninstall_can_delete_settings(env, monkeypatch):
     _, src = env
     monkeypatch.setattr(installer, "register_uninstall", lambda d, version=None: None)
