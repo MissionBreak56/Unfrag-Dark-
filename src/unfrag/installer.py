@@ -11,6 +11,8 @@ marque a opção de apagá-las.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import queue
 import shutil
@@ -72,17 +74,118 @@ def find_payload(src: Optional[str] = None) -> Optional[str]:
 
 # --- ações (testáveis: recebem os caminhos, não tocam no registro sem Windows) -------------------
 
-def copy_payload(src: str, dest: str) -> List[str]:
-    """Copia os programas para `dest`. Substitui versões antigas. Devolve os arquivos escritos."""
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _rollback_transaction(dest: str, transaction: str, entries: List[dict]) -> None:
+    """Restaura o estado anterior; mantém o backup se alguma restauração falhar."""
+    backup_dir = os.path.join(transaction, "backup")
+    for entry in reversed(entries):
+        target = os.path.join(dest, entry["name"])
+        backup = os.path.join(backup_dir, entry["name"])
+        if entry["existed"]:
+            if not os.path.isfile(backup):
+                raise RuntimeError("backup ausente para %s" % entry["name"])
+            restore = target + ".restore"
+            shutil.copy2(backup, restore)
+            os.replace(restore, target)
+        else:
+            try:
+                os.remove(target)
+            except FileNotFoundError:
+                pass
+
+
+def recover_pending_updates(dest: str, log: Callable[[str], None] = lambda text: None) -> None:
+    """Recupera transações interrompidas antes de iniciar outra instalação."""
+    if not os.path.isdir(dest):
+        return
+    for name in sorted(os.listdir(dest)):
+        if not name.startswith(".unfrag-update-"):
+            continue
+        transaction = os.path.join(dest, name)
+        if not os.path.isdir(transaction):
+            continue
+        journal = os.path.join(transaction, "journal.json")
+        committed = os.path.join(transaction, "COMMITTED")
+        if os.path.isfile(committed):
+            shutil.rmtree(transaction, ignore_errors=True)
+            continue
+        if not os.path.isfile(journal):
+            # A interrupção ocorreu durante a preparação, antes de tocar nos executáveis.
+            shutil.rmtree(transaction, ignore_errors=True)
+            continue
+        with open(journal, "r", encoding="utf-8") as stream:
+            entries = json.load(stream)
+        log("Recuperando atualização interrompida: %s" % name)
+        _rollback_transaction(dest, transaction, entries)
+        shutil.rmtree(transaction)
+        log("Versão anterior restaurada.")
+
+
+def _transactional_copy(files: dict, dest: str) -> List[str]:
+    """Prepara, verifica, faz backup e substitui um conjunto de arquivos com rollback."""
     os.makedirs(dest, exist_ok=True)
-    written = []
-    for f in PAYLOAD:
-        target = os.path.join(dest, f)
-        tmp = target + ".new"
-        shutil.copyfile(os.path.join(src, f), tmp)
-        os.replace(tmp, target)  # troca atômica: uma cópia interrompida não deixa o .exe cortado
-        written.append(target)
-    return written
+    recover_pending_updates(dest)
+    transaction = tempfile.mkdtemp(prefix=".unfrag-update-", dir=dest)
+    stage_dir = os.path.join(transaction, "stage")
+    backup_dir = os.path.join(transaction, "backup")
+    os.makedirs(stage_dir)
+    os.makedirs(backup_dir)
+    entries = []
+    try:
+        # Nenhum arquivo instalado é tocado durante a preparação e validação.
+        for name, source in files.items():
+            if os.path.basename(name) != name or not os.path.isfile(source):
+                raise RuntimeError("arquivo de atualização inválido: %s" % name)
+            staged = os.path.join(stage_dir, name)
+            shutil.copy2(source, staged)
+            if os.path.getsize(staged) != os.path.getsize(source) or _sha256(staged) != _sha256(source):
+                raise RuntimeError("verificação do arquivo preparado falhou: %s" % name)
+            target = os.path.join(dest, name)
+            existed = os.path.isfile(target)
+            entries.append({"name": name, "existed": existed})
+            if existed:
+                shutil.copy2(target, os.path.join(backup_dir, name))
+
+        journal_tmp = os.path.join(transaction, "journal.tmp")
+        with open(journal_tmp, "w", encoding="utf-8") as stream:
+            json.dump(entries, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(journal_tmp, os.path.join(transaction, "journal.json"))
+
+        try:
+            for entry in entries:
+                name = entry["name"]
+                os.replace(os.path.join(stage_dir, name), os.path.join(dest, name))
+            marker_tmp = os.path.join(transaction, "COMMITTED.tmp")
+            with open(marker_tmp, "w", encoding="ascii") as stream:
+                stream.write("ok\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(marker_tmp, os.path.join(transaction, "COMMITTED"))
+        except Exception:
+            _rollback_transaction(dest, transaction, entries)
+            raise
+        return [os.path.join(dest, name) for name in files]
+    finally:
+        # Se o processo for encerrado abruptamente, o journal e os backups ficam para
+        # recover_pending_updates() restaurar na próxima execução do instalador.
+        if os.path.isfile(os.path.join(transaction, "COMMITTED")):
+            shutil.rmtree(transaction, ignore_errors=True)
+        elif not os.path.isfile(os.path.join(transaction, "journal.json")):
+            shutil.rmtree(transaction, ignore_errors=True)
+
+
+def copy_payload(src: str, dest: str) -> List[str]:
+    """Instala o conjunto GUI/CLI como uma transação; falhas restauram os arquivos anteriores."""
+    return _transactional_copy({name: os.path.join(src, name) for name in PAYLOAD}, dest)
 
 
 def install_uninstaller(dest: str, own_exe: Optional[str] = None) -> str:
@@ -90,7 +193,7 @@ def install_uninstaller(dest: str, own_exe: Optional[str] = None) -> str:
     own = own_exe or sys.executable
     target = os.path.join(dest, EXE_UNINSTALL)
     if os.path.abspath(own) != os.path.abspath(target):
-        shutil.copyfile(own, target)
+        _transactional_copy({EXE_UNINSTALL: own}, dest)
     return target
 
 
@@ -198,10 +301,14 @@ def schedule_deferred_removal(path: str) -> None:
 
 
 def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> None:
-    log("Copiando os programas…")
-    copy_payload(src, dest)
-    log("Criando o desinstalador…")
-    install_uninstaller(dest)
+    log("Copiando e verificando os programas…")
+    sources = {name: os.path.join(src, name) for name in PAYLOAD}
+    own = sys.executable
+    uninstall_target = os.path.join(dest, EXE_UNINSTALL)
+    if os.path.abspath(own) != os.path.abspath(uninstall_target):
+        sources[EXE_UNINSTALL] = own
+    _transactional_copy(sources, dest)
+    log("Executáveis instalados com backup transacional.")
     gui = os.path.join(dest, EXE_GUI)
     log("Criando atalho no Menu Iniciar…")
     create_shortcut(os.path.join(start_menu_dir(), APP_NAME + ".lnk"), gui, dest, "Desfragmentador NTFS")
@@ -533,6 +640,14 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
             pass
 
     dest = dest or default_dir()
+    try:
+        recover_pending_updates(dest, log)
+    except Exception as exc:
+        message = ("Não foi possível recuperar a atualização interrompida: %s\\n\\n"
+                   "Os backups foram preservados em %s. Consulte o log: %s" % (exc, dest, LOG_PATH))
+        log(message.replace("\\n", " "))
+        _notify_update_failure(message)
+        return 5
     log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
     if not wait_for_exit(wait_pid):
         message = ("O programa não fechou ou o Windows não confirmou seu encerramento. "
