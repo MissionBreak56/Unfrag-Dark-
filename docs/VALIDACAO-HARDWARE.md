@@ -48,3 +48,16 @@ Substitua `X:` pela letra da unidade de teste. Guarde a saída e confirme que a 
 Aprovar somente se a análise terminar sem erro inesperado, os arquivos mantiverem seus hashes, não houver corrupção ou perda de dados, o tipo de mídia for identificado corretamente quando o Windows o informar e a operação respeitar as restrições de SSD. Resultados ausentes do firmware (por exemplo, temperatura ou S.M.A.R.T.) devem ser registrados como indisponíveis, não como falha automática.
 
 **Limite atual:** o CI não representa hardware físico variado. A etapa física permanece pendente até ser executada em uma máquina e unidade reais.
+
+
+## Auditoria das divergências entre MFT e leitura clássica
+
+Para comparar a enumeração bruta da MFT com os extents consultados individualmente ao Windows, execute em um volume NTFS de teste, com PowerShell aberto como Administrador:
+
+```powershell
+python tools/audit_mft.py X: --output mft-audit.json
+```
+
+O utilitário é somente-leitura: não move nem altera arquivos. O JSON registra, por caminho, extents de cada método e classifica os casos como `match`, `extent_mismatch`, `size_mismatch`, `missing_from_mft`, `missing_from_classic`, `unavailable_extents` ou `changed_during_audit`. A classificação `changed_during_audit` indica que tamanho, data de modificação ou atributos mudaram durante a coleta; não deve ser tratada como erro da MFT.
+
+Faça a coleta preferencialmente em um volume de teste estável. Antes de compartilhar o JSON, revise e remova caminhos e nomes privados. Para investigar as 44 divergências históricas, é necessário executar essa auditoria no mesmo volume e cenário que geraram a comparação original; os dados antigos não foram preservados no repositório, então uma execução nova não prova retroativamente a causa das 44 diferenças.
