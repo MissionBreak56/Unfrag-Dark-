@@ -172,6 +172,7 @@ def _transactional_copy(files: dict, dest: str) -> List[str]:
             os.replace(marker_tmp, os.path.join(transaction, "COMMITTED"))
         except Exception:
             _rollback_transaction(dest, transaction, entries)
+            shutil.rmtree(transaction, ignore_errors=True)
             raise
         return [os.path.join(dest, name) for name in files]
     finally:
