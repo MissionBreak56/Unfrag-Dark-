@@ -41,6 +41,20 @@ jobs:
                   txt = txt.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
                   print("::error title=%s::%s" % (tc.get("name"), txt))
 
+  windows-validation:
+    # Confirma NTFS/MFT em runner Windows antes de permitir a publicação.
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip && python -m pip install .
+      - name: Validar MFT, desfragmentação, integridade e TRIM
+        run: python tools/validate_windows.py
+
   windows-exe:
     needs: test
     runs-on: windows-latest
@@ -91,7 +105,7 @@ jobs:
     # Release automática: ao subir na main uma versão (pyproject.toml) que ainda não tem release,
     # ou ao empurrar uma tag v*. Basta aumentar a versão para publicar.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-    needs: [windows-exe, setup]
+    needs: [windows-exe, setup, windows-validation]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
