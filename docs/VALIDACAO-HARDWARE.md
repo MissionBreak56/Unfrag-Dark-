@@ -1,0 +1,50 @@
+# Validação em hardware físico
+
+A validação do GitHub Actions usa discos virtuais do runner. Ela comprova o comportamento em Windows/NTFS automatizado, mas não substitui testes em SSDs e HDDs físicos, controladores SATA/NVMe e diferentes firmwares.
+
+## Antes de testar
+
+- Faça backup dos dados importantes.
+- Use uma unidade NTFS secundária ou um VHDX descartável. Não comece desfragmentando a unidade do Windows.
+- Execute o terminal como Administrador.
+- Registre o modelo e o tipo do disco, a versão do Windows e o sistema de arquivos.
+- Não compartilhe número de série, identificadores pessoais ou caminhos que revelem dados privados.
+
+## Coleta inicial, sem mover arquivos
+
+No terminal, execute:
+
+```powershell
+unfrag health --json
+unfrag analyze X:
+```
+
+Substitua `X:` pela letra da unidade de teste. Guarde a saída e confirme que a análise termina sem erro. Para SSD, confirme que o programa identifica o tipo de mídia e oferece TRIM em vez de recomendar desfragmentação convencional.
+
+## Teste controlado
+
+1. Crie um VHDX descartável, monte-o e formate-o como NTFS.
+2. Copie arquivos de teste não importantes para esse volume.
+3. Execute a análise e registre o número de arquivos fragmentados e extents.
+4. Faça a operação de desfragmentação somente nesse volume descartável.
+5. Compare SHA-256 dos arquivos antes e depois.
+6. Em SSD físico, teste somente a otimização TRIM; não force desfragmentação convencional.
+7. Repita após reiniciar o Windows e confira se não houve erros no Visualizador de Eventos.
+
+## Dados a registrar
+
+- Windows (edição, versão e build):
+- Unidade testada (VHDX/SSD/HDD):
+- Modelo e interface (SATA/NVMe/USB):
+- Sistema de arquivos:
+- Resultado de `unfrag health --json` (remova série e dados pessoais):
+- Resultado de `unfrag analyze X:`:
+- Arquivos testados e hashes antes/depois:
+- Resultado da operação:
+- Erros ou avisos:
+
+## Critério de aprovação
+
+Aprovar somente se a análise terminar sem erro inesperado, os arquivos mantiverem seus hashes, não houver corrupção ou perda de dados, o tipo de mídia for identificado corretamente quando o Windows o informar e a operação respeitar as restrições de SSD. Resultados ausentes do firmware (por exemplo, temperatura ou S.M.A.R.T.) devem ser registrados como indisponíveis, não como falha automática.
+
+**Limite atual:** o CI não representa hardware físico variado. A etapa física permanece pendente até ser executada em uma máquina e unidade reais.
