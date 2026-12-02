@@ -160,6 +160,7 @@ def test_silent_install_installs_and_reports(tmp_path, monkeypatch):
 def test_silent_install_gives_up_if_app_does_not_close(tmp_path, monkeypatch):
     monkeypatch.setattr(installer, "LOG_PATH", str(tmp_path / "log.txt"))
     monkeypatch.setattr(installer, "wait_for_exit", lambda pid, timeout=120: False)
+    monkeypatch.setattr(installer, "_notify_update_failure", lambda message: None)
     assert installer.silent_install(str(tmp_path), 99, launch=False) == 3
     assert "não fechou" in open(tmp_path / "log.txt", encoding="utf-8").read()
 
@@ -167,6 +168,7 @@ def test_silent_install_gives_up_if_app_does_not_close(tmp_path, monkeypatch):
 def test_silent_install_reports_missing_payload(tmp_path, monkeypatch):
     monkeypatch.setattr(installer, "LOG_PATH", str(tmp_path / "log.txt"))
     monkeypatch.setattr(installer, "wait_for_exit", lambda pid, timeout=120: True)
+    monkeypatch.setattr(installer, "_notify_update_failure", lambda message: None)
     assert installer.silent_install(str(tmp_path / "vazio"), 0, launch=False) == 2
 
 
