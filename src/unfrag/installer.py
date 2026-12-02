@@ -484,20 +484,42 @@ LOG_PATH = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"), "unfr
 
 
 def wait_for_exit(pid: int, timeout: float = 120.0) -> bool:
-    """Espera o processo `pid` terminar (o programa precisa soltar os .exe antes da cópia).
-    Fora do Windows não há o que esperar. Devolve True se terminou (ou não havia o que esperar)."""
+    """Espera o processo terminar. Em caso de dúvida/falha, não instala sobre arquivos em uso."""
     if not IS_WINDOWS or pid <= 0:
         return True
     import ctypes
-    SYNCHRONIZE, INFINITE = 0x00100000, 0xFFFFFFFF
+    from ctypes import wintypes
+
     k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    h = k32.OpenProcess(SYNCHRONIZE, False, pid)
-    if not h:
-        return True  # já não existe
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetLastError.argtypes = ()
+    k32.GetLastError.restype = wintypes.DWORD
+    k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k32.CloseHandle.restype = wintypes.BOOL
+
+    handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        # ERROR_INVALID_PARAMETER significa que o PID já não existe. Outros erros
+        # (por exemplo ACCESS_DENIED) não provam que o processo terminou.
+        return k32.GetLastError() == 87
     try:
-        return k32.WaitForSingleObject(h, int(timeout * 1000)) != 0x102  # 0x102 = WAIT_TIMEOUT
+        result = k32.WaitForSingleObject(handle, max(0, int(timeout * 1000)))
+        return result == 0  # WAIT_OBJECT_0; TIMEOUT e WAIT_FAILED são falhas seguras
     finally:
-        k32.CloseHandle(h)
+        k32.CloseHandle(handle)
+
+
+def _notify_update_failure(message: str) -> None:
+    """Mostra uma falha mesmo depois que a interface principal já foi encerrada."""
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(
+            None, message, APP_NAME + " - falha na atualização", 0x10 | 0x1000)
+    except Exception:
+        pass
 
 
 def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = None) -> int:
@@ -513,26 +535,48 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
     dest = dest or default_dir()
     log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
     if not wait_for_exit(wait_pid):
-        log("o programa não fechou a tempo: instalação cancelada")
+        message = ("O Unfrag Dark ainda está em execução ou o Windows não confirmou seu encerramento. "
+                   "A atualização foi cancelada para evitar corromper os arquivos.\n\n"
+                   "Feche o programa e tente novamente. Log: %s" % LOG_PATH)
+        log(message.replace("\n", " "))
+        _notify_update_failure(message)
         return 3
     if find_payload(src) is None:
-        log("arquivos do programa não encontrados em %s" % src)
+        message = "Os arquivos necessários para atualizar não foram encontrados. Log: %s" % LOG_PATH
+        log(message)
+        _notify_update_failure(message)
         return 2
     desktop = os.path.isfile(os.path.join(desktop_dir(), APP_NAME + ".lnk"))
     try:
         install(dest, src, desktop, log)
-    except OSError as exc:
-        log("falhou: %s" % exc)
+    except Exception as exc:
+        message = "A instalação da atualização falhou: %s\n\nConsulte o log: %s" % (exc, LOG_PATH)
+        log(message.replace("\n", " "))
+        _notify_update_failure(message)
         return 1
     log("atualização concluída em %s" % dest)
     if launch:
+        executable = os.path.join(dest, EXE_GUI)
         try:
             if IS_WINDOWS:
-                os.startfile(os.path.join(dest, EXE_GUI))  # type: ignore[attr-defined]
+                os.startfile(executable)  # type: ignore[attr-defined]
             else:
-                subprocess.Popen([os.path.join(dest, EXE_GUI)])
-        except OSError as exc:
-            log("não consegui reabrir o programa: %s" % exc)
+                subprocess.Popen([executable], cwd=dest)
+            log("programa reaberto com sucesso")
+        except Exception as first_error:
+            log("abertura inicial falhou: %s; tentando método alternativo" % first_error)
+            try:
+                flags = (getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                         | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200))
+                subprocess.Popen([executable], cwd=dest, creationflags=flags, close_fds=True)
+                log("programa reaberto pelo método alternativo")
+            except Exception as second_error:
+                message = ("A atualização foi instalada, mas o Unfrag Dark não pôde ser reaberto. "
+                           "Abra manualmente este arquivo:\n%s\n\nDetalhes: %s\n%s\n\nLog: %s"
+                           % (executable, first_error, second_error, LOG_PATH))
+                log(message.replace("\n", " "))
+                _notify_update_failure(message)
+                return 4
     return 0
 
 
