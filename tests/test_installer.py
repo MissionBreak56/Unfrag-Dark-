@@ -252,3 +252,87 @@ def test_shortcut_script_includes_uninstall_arguments():
     s = installer.shortcut_script("uninstall.lnk", "uninstall.exe", "C:/App",
                                   "Desinstalar", arguments="--uninstall")
     assert "$s.Arguments='--uninstall'" in s
+
+
+
+def test_transaction_rolls_back_all_payload_files_on_replace_failure(env, monkeypatch):
+    tmp, src = env
+    dest = installer.default_dir()
+    os.makedirs(dest)
+    old_gui = os.path.join(dest, "UnfragDark.exe")
+    old_cli = os.path.join(dest, "unfrag.exe")
+    open(old_gui, "wb").write(b"GUI antiga")
+    open(old_cli, "wb").write(b"CLI antiga")
+
+    real_replace = installer.os.replace
+    failed = [False]
+
+    def replace_once(source, target):
+        if source.endswith(os.path.join("stage", "unfrag.exe")) and not failed[0]:
+            failed[0] = True
+            raise OSError("falha simulada durante commit")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(installer.os, "replace", replace_once)
+    with pytest.raises(OSError, match="falha simulada"):
+        installer.copy_payload(src, dest)
+
+    assert open(old_gui, "rb").read() == b"GUI antiga"
+    assert open(old_cli, "rb").read() == b"CLI antiga"
+    assert not [n for n in os.listdir(dest) if n.startswith(".unfrag-update-")]
+
+
+def test_transaction_removes_new_files_when_rollback_has_no_previous_version(env, monkeypatch):
+    tmp, src = env
+    dest = installer.default_dir()
+    real_replace = installer.os.replace
+    failed = [False]
+
+    def replace_once(source, target):
+        if source.endswith(os.path.join("stage", "unfrag.exe")) and not failed[0]:
+            failed[0] = True
+            raise OSError("falha simulada")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(installer.os, "replace", replace_once)
+    with pytest.raises(OSError):
+        installer.copy_payload(src, dest)
+    assert not os.path.exists(os.path.join(dest, "UnfragDark.exe"))
+    assert not os.path.exists(os.path.join(dest, "unfrag.exe"))
+
+
+def test_recover_pending_transaction_restores_previous_files(env):
+    tmp, _ = env
+    dest = installer.default_dir()
+    os.makedirs(dest)
+    target = os.path.join(dest, "UnfragDark.exe")
+    open(target, "wb").write(b"nova incompleta")
+    transaction = os.path.join(dest, ".unfrag-update-interrupted")
+    os.makedirs(os.path.join(transaction, "backup"))
+    open(os.path.join(transaction, "backup", "UnfragDark.exe"), "wb").write(b"versao anterior")
+    import json
+    with open(os.path.join(transaction, "journal.json"), "w", encoding="utf-8") as stream:
+        json.dump([{"name": "UnfragDark.exe", "existed": True}], stream)
+
+    installer.recover_pending_updates(dest)
+
+    assert open(target, "rb").read() == b"versao anterior"
+    assert not os.path.exists(transaction)
+
+
+def test_recover_pending_transaction_removes_files_that_did_not_previously_exist(env):
+    tmp, _ = env
+    dest = installer.default_dir()
+    os.makedirs(dest)
+    target = os.path.join(dest, "unfrag.exe")
+    open(target, "wb").write(b"novo")
+    transaction = os.path.join(dest, ".unfrag-update-new")
+    os.makedirs(os.path.join(transaction, "backup"))
+    import json
+    with open(os.path.join(transaction, "journal.json"), "w", encoding="utf-8") as stream:
+        json.dump([{"name": "unfrag.exe", "existed": False}], stream)
+
+    installer.recover_pending_updates(dest)
+
+    assert not os.path.exists(target)
+    assert not os.path.exists(transaction)
