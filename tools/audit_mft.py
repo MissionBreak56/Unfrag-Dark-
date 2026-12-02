@@ -6,7 +6,6 @@ Não move, altera nem desfragmenta arquivos. A comparação pode demorar em volu
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 import sys
@@ -32,10 +31,6 @@ def _signature(extents):
     if extents is None:
         return None
     return [(int(e.vcn), int(e.lcn), int(e.length)) for e in extents]
-
-
-def _json_extents(value):
-    return json.dumps(value, separators=(",", ":")) if value is not None else ""
 
 
 def main() -> int:
