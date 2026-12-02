@@ -644,9 +644,9 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
     try:
         recover_pending_updates(dest, log)
     except Exception as exc:
-        message = ("Não foi possível recuperar a atualização interrompida: %s\\n\\n"
+        message = ("Não foi possível recuperar a atualização interrompida: %s\n\n"
                    "Os backups foram preservados em %s. Consulte o log: %s" % (exc, dest, LOG_PATH))
-        log(message.replace("\\n", " "))
+        log(message.replace("\n", " "))
         _notify_update_failure(message)
         return 5
     log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
