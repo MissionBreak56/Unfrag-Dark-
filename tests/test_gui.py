@@ -533,37 +533,41 @@ def test_saved_maximized_state_is_applied_at_startup(tmp_path, monkeypatch):
         root.destroy()
 
 
-# ---- botão "Procurar atualização": leva à página da última release -----------------------------------
-def test_check_button_opens_the_latest_release_page(app, monkeypatch):
+# ---- botão "Procurar atualização": mostra o resultado sem abrir o navegador --------------------------
+def test_manual_check_does_not_open_github(app, monkeypatch):
     opened = []
     monkeypatch.setattr(gui.updater, "open_page", lambda u: opened.append(u) or True)
     app._on_update_result(("newer", "v9.9.9", "https://github.com/x/y/releases/tag/v9.9.9"), True)
-    assert opened == ["https://github.com/x/y/releases/tag/v9.9.9"]
-    assert "disponível" in app.v_update_msg.get() and app._update
-    app._on_update_result(("current", "v0.3.1", None), True)         # já está na última: ainda abre a página
-    assert opened[-1] == gui.updater.release_url("v0.3.1")
-    app._on_update_result(("error", None, None), True)               # sem resposta: abre a página geral
-    assert opened[-1] == gui.updater.LATEST_URL and "Não foi possível" in app.v_update_msg.get()
+    assert opened == []
+    assert "disponível" in app.v_update_msg.get() and "Baixar" in app.v_update_msg.get()
+    assert app._update
+
+    app._on_update_result(("current", "v0.8.3", None), True)
+    assert opened == []
+    assert "versão mais recente" in app.v_update_msg.get()
+
+    app._on_update_result(("error", None, None), True)
+    assert opened == []
+    assert "Não foi possível" in app.v_update_msg.get()
 
 
 def test_automatic_check_never_opens_the_browser(app, monkeypatch):
     opened = []
     monkeypatch.setattr(gui.updater, "open_page", lambda u: opened.append(u) or True)
     app._on_update_result(("newer", "v9.9.9", "https://github.com/x/y/releases/tag/v9.9.9"), False)
-    app._on_update_result(("current", "v0.3.1", None), False)
-    assert opened == []                                              # a verificação ao iniciar é silenciosa
+    app._on_update_result(("current", "v0.8.3", None), False)
+    assert opened == []
 
 
-def test_browser_failure_copies_the_link_and_tells_the_user(app, monkeypatch):
+def test_manual_check_does_not_show_browser_failure_dialog(app, monkeypatch):
     shown = []
     monkeypatch.setattr(gui.updater, "open_page", lambda u: False)
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda t, m, **k: shown.append(m))
     app._on_update_result(("newer", "v9.9.9", "https://github.com/x/y/releases/tag/v9.9.9"), True)
-    assert shown and "https://github.com/x/y/releases/tag/v9.9.9" in shown[0]
-    assert app.root.clipboard_get() == "https://github.com/x/y/releases/tag/v9.9.9"
+    assert shown == []
 
 
-def test_update_bar_download_button_uses_the_same_opener(app, monkeypatch):
+def test_update_bar_download_button_still_opens_release_page(app, monkeypatch):
     opened = []
     monkeypatch.setattr(gui.updater, "open_page", lambda u: opened.append(u) or True)
     app._open_update("https://github.com/x/y/releases/tag/v9.9.9")
