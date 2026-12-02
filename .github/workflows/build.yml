@@ -68,7 +68,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Confirmar que este é o commit atual da main
+        id: freshness
+        run: |
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "Release ignorada: existe um commit mais recente na main."
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.freshness.outputs.current == 'true'
         with:
           name: UnfragDark-windows
           path: dist
@@ -98,12 +109,15 @@ jobs:
           name: UnfragDark-windows
           path: dist
       - uses: actions/download-artifact@v4
+        if: steps.freshness.outputs.current == 'true'
         with:
           name: UnfragSetup-windows
           path: dist
       - name: Checksums
+        if: steps.freshness.outputs.current == 'true'
         run: cd dist && sha256sum *.exe > SHA256SUMS.txt
       - name: Publicar release com as mudanças do CHANGELOG.md
+        if: steps.freshness.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
