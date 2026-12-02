@@ -401,10 +401,8 @@ class App:
         kind, tag, url = result
         if kind != "error":
             self.settings["last_update_check"] = time.time()
-        if manual:  # o botão "Procurar atualização" leva direto à página da última release
-            self._open_release(url or updater.release_url(tag))
         if kind == "newer":
-            self.v_update_msg.set("Versão %s disponível. Abrindo a página da release…" % tag)
+            self.v_update_msg.set("Versão %s disponível. Use Baixar ou Atualizar agora." % tag)
             if manual or tag != self.settings.get("ignored_version"):
                 self._update = (tag, url)
                 self._show_update_bar()
@@ -412,9 +410,9 @@ class App:
                 if self._hidden and self.tray:
                     self.tray.notify("Nova versão %s disponível. Abra o Unfrag Dark para baixar." % tag, "Unfrag Dark")
         elif kind == "current":
-            self.v_update_msg.set("Você está na versão mais recente (%s). Abrindo a página da release…" % __version__)
+            self.v_update_msg.set("Você está na versão mais recente (%s)." % __version__)
         elif manual:
-            self.v_update_msg.set("Não foi possível verificar agora (sem internet?). Abrindo a página das releases…")
+            self.v_update_msg.set("Não foi possível verificar agora. Verifique sua conexão e tente novamente.")
         self._persist()
 
     def _show_update_bar(self) -> None:
