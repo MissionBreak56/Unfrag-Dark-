@@ -535,7 +535,7 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
     dest = dest or default_dir()
     log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
     if not wait_for_exit(wait_pid):
-        message = ("O Unfrag Dark ainda está em execução ou o Windows não confirmou seu encerramento. "
+        message = ("O programa não fechou ou o Windows não confirmou seu encerramento. "
                    "A atualização foi cancelada para evitar corromper os arquivos.\n\n"
                    "Feche o programa e tente novamente. Log: %s" % LOG_PATH)
         log(message.replace("\n", " "))
