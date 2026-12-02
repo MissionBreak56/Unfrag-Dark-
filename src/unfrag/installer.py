@@ -122,6 +122,13 @@ def recover_pending_updates(dest: str, log: Callable[[str], None] = lambda text:
             continue
         with open(journal, "r", encoding="utf-8") as stream:
             entries = json.load(stream)
+        allowed = set(PAYLOAD + (EXE_UNINSTALL,))
+        if not isinstance(entries, list) or any(
+                not isinstance(entry, dict)
+                or entry.get("name") not in allowed
+                or not isinstance(entry.get("existed"), bool)
+                for entry in entries):
+            raise RuntimeError("journal de atualização inválido: %s" % name)
         log("Recuperando atualização interrompida: %s" % name)
         _rollback_transaction(dest, transaction, entries)
         shutil.rmtree(transaction)
