@@ -297,7 +297,7 @@ def test_manual_update_check_does_not_open_github(monkeypatch, tmp_path):
         app._on_update_result(("newer", "v9.9.9",
                                "https://github.com/x/y/releases/tag/v9.9.9"), True)
         assert opened == []
-        assert "Use Baixar ou Atualizar agora" in app.v_update_msg.get()
+        assert "Use o botão Baixar" in app.v_update_msg.get()
         app._on_update_result(("current", "v0.8.2", None), True)
         assert opened == []
         assert "versão mais recente" in app.v_update_msg.get()
