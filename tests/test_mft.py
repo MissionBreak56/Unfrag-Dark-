@@ -217,6 +217,16 @@ def test_extension_before_base_and_missing_piece():
     assert got["D:\\g.bin"] is None
 
 
+def test_attribute_list_forces_classic_fallback_even_when_runs_look_complete():
+    sc = mft.MftScanner("D:\\", CS)
+    sc.feed(5, bytearray(record([std_info(), file_name(5, ".")], flags=3)))
+    lst = attr_resident(0x20, b"\0" * 32)
+    sc.feed(50, bytearray(record([std_info(), file_name(5, "listed.bin"), lst,
+                                  data_nonres([(100, 4)], 4 * CS)])))
+    got = {p: ex for p, _s, _a, ex in sc.results()}
+    assert got["D:\\listed.bin"] is None
+
+
 def test_gap_with_attribute_list_falls_back():
     sc = mft.MftScanner("D:\\", CS)
     sc.feed(5, bytearray(record([std_info(), file_name(5, ".")], flags=3)))
