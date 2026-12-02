@@ -641,14 +641,6 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
             pass
 
     dest = dest or default_dir()
-    try:
-        recover_pending_updates(dest, log)
-    except Exception as exc:
-        message = ("Não foi possível recuperar a atualização interrompida: %s\n\n"
-                   "Os backups foram preservados em %s. Consulte o log: %s" % (exc, dest, LOG_PATH))
-        log(message.replace("\n", " "))
-        _notify_update_failure(message)
-        return 5
     log("atualização: aguardando o programa fechar (pid %d)" % wait_pid)
     if not wait_for_exit(wait_pid):
         message = ("O programa não fechou ou o Windows não confirmou seu encerramento. "
@@ -657,6 +649,14 @@ def silent_install(src: str, wait_pid: int, launch: bool, dest: Optional[str] = 
         log(message.replace("\n", " "))
         _notify_update_failure(message)
         return 3
+    try:
+        recover_pending_updates(dest, log)
+    except Exception as exc:
+        message = ("Não foi possível recuperar a atualização interrompida: %s\n\n"
+                   "Os backups foram preservados em %s. Consulte o log: %s" % (exc, dest, LOG_PATH))
+        log(message.replace("\n", " "))
+        _notify_update_failure(message)
+        return 5
     if find_payload(src) is None:
         message = "Os arquivos necessários para atualizar não foram encontrados. Log: %s" % LOG_PATH
         log(message)
