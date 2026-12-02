@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## v0.8.3
+- **Atualização automática:** corrige a espera pelo encerramento do processo no Windows de 64 bits e cancela a instalação quando o Windows não confirma que o app fechou.
+- **Recuperação:** mostra falhas de instalação após o fechamento do app, tenta um segundo método para reabrir o programa e informa o caminho para abertura manual quando necessário.
+- **Verificação de atualizações:** deixa de abrir automaticamente o GitHub ao clicar em “Procurar atualização”; a disponibilidade e as ações aparecem na própria interface. O botão “Baixar” continua disponível quando necessário.
+- **Testes:** adiciona regressões para falhas de espera do processo e para a verificação manual sem redirecionamento.
+
 ## v0.8.2
 - **Desinstalador:** corrige o atalho do Menu Iniciar para iniciar `uninstall.exe` com `--uninstall`, abrindo a tela de remoção em vez da instalação.
 - **Testes:** verifica que o atalho de desinstalação contém o argumento correto.
