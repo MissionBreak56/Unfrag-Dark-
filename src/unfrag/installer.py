@@ -94,23 +94,26 @@ def install_uninstaller(dest: str, own_exe: Optional[str] = None) -> str:
     return target
 
 
-def shortcut_script(link: str, target: str, workdir: str, description: str) -> str:
-    """Comando PowerShell que cria um atalho .lnk (WScript.Shell). Usa aspas simples escapadas."""
+def shortcut_script(link: str, target: str, workdir: str, description: str,
+                   arguments: str = "") -> str:
+    """Comando PowerShell que cria um atalho .lnk, incluindo argumentos opcionais."""
     def q(s: str) -> str:
         return "'" + s.replace("'", "''") + "'"
     return ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut(%s);"
-            "$s.TargetPath=%s;$s.WorkingDirectory=%s;$s.Description=%s;$s.Save()"
-            % (q(link), q(target), q(workdir), q(description)))
+            "$s.TargetPath=%s;$s.WorkingDirectory=%s;$s.Description=%s;"
+            "$s.Arguments=%s;$s.Save()"
+            % (q(link), q(target), q(workdir), q(description), q(arguments)))
 
 
-def create_shortcut(link: str, target: str, workdir: str, description: str) -> None:
+def create_shortcut(link: str, target: str, workdir: str, description: str,
+                    arguments: str = "") -> None:
     os.makedirs(os.path.dirname(link), exist_ok=True)
     if not IS_WINDOWS:  # fora do Windows só registra o caminho, para os testes
         with open(link, "w", encoding="utf-8") as fh:
             fh.write(target)
         return
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                    shortcut_script(link, target, workdir, description)],
+                    shortcut_script(link, target, workdir, description, arguments)],
                    check=True, capture_output=True, creationflags=NO_WINDOW, timeout=60)
 
 
@@ -203,7 +206,8 @@ def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> N
     log("Criando atalho no Menu Iniciar…")
     create_shortcut(os.path.join(start_menu_dir(), APP_NAME + ".lnk"), gui, dest, "Desfragmentador NTFS")
     create_shortcut(os.path.join(start_menu_dir(), "Desinstalar " + APP_NAME + ".lnk"),
-                    os.path.join(dest, EXE_UNINSTALL), dest, "Desinstalar o Unfrag Dark")
+                    os.path.join(dest, EXE_UNINSTALL), dest, "Desinstalar o Unfrag Dark",
+                    arguments="--uninstall")
     if desktop:
         log("Criando atalho na Área de Trabalho…")
         create_shortcut(os.path.join(desktop_dir(), APP_NAME + ".lnk"), gui, dest, "Desfragmentador NTFS")
