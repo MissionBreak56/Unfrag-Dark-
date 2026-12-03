@@ -21,6 +21,7 @@ import shutil
 import sys
 import threading
 import time
+import tempfile
 import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
@@ -31,7 +32,7 @@ from unfrag.backends.windows import is_admin  # noqa: E402
 from unfrag.engine import Engine, Options  # noqa: E402
 
 LETTER = os.environ.get("VALIDATE_DRIVE", "C")
-TESTDIR = "%s:\\unfrag_validate" % LETTER
+TESTDIR = None
 FAILURES = []
 SUMMARY = []
 
@@ -68,8 +69,7 @@ def endgroup() -> None:
 
 def make_fragmented_files(n: int = 12, rounds: int = 60, chunk: int = 64 * 1024) -> dict:
     """Escreve n arquivos em revezamento (anexando um pedaço de cada vez): o NTFS intercala os clusters."""
-    shutil.rmtree(TESTDIR, ignore_errors=True)
-    os.makedirs(TESTDIR)
+    os.makedirs(TESTDIR, exist_ok=True)
     handles = [open(os.path.join(TESTDIR, "frag%02d.bin" % i), "wb", buffering=0) for i in range(n)]
     digests = [hashlib.sha256() for _ in range(n)]
     for r in range(rounds):
@@ -390,6 +390,9 @@ def main() -> int:
     if not is_admin():
         fail("Sem administrador", "a validação precisa de administrador")
         return 1
+    global TESTDIR
+    TESTDIR = tempfile.mkdtemp(prefix="unfrag_validate_", dir="%s:\\" % LETTER)
+    notice("Pasta isolada", TESTDIR)
     step_compare()
     if os.path.isdir(TESTDIR):
         step_defrag()

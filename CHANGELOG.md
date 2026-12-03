@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## v0.8.5
+- **Auditoria MFT:** adiciona ferramenta de auditoria independente para comparar a enumeração de arquivos com os registros da MFT e identificar divergências.
+- **Confiabilidade:** preserva detalhes de erros nativos, distingue falhas de consulta de extents de resultados vazios e registra snapshots de metadados antes e depois da leitura.
+- **Validação:** amplia os testes de regressão e a validação Windows de MFT, desfragmentação, integridade e TRIM.
+- **Documentação:** registra o procedimento de validação e os limites dos testes em hardware.
+
 ## v0.8.4
 - **Atualização transacional:** prepara e verifica os executáveis antes de tocar na instalação; mantém cópia dos arquivos anteriores e restaura o conjunto se a substituição falhar.
 - **Recuperação após interrupção:** grava um journal e backups fora dos executáveis; na próxima execução do instalador, detecta transações sem confirmação de commit e restaura a versão anterior.

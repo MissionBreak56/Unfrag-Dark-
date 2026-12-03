@@ -269,10 +269,14 @@ class MftScanner:
                 bad.add(idx)
         cache: Dict[int, Optional[str]] = {}
         for idx, (names, std, pieces, has_list) in self.files.items():
-            if not pieces:
+            if not pieces and not has_list:
                 continue
             size, extents = _assemble(pieces)
-            if extents and not _complete(extents, size, self.cluster_size):
+            if has_list:
+                # $ATTRIBUTE_LIST pode apontar para registros de extensão que ainda não decodificamos.
+                # Não use runs parciais: peça ao Windows os extents reais pelo caminho clássico.
+                extents = None
+            elif extents and not _complete(extents, size, self.cluster_size):
                 extents = None  # faltam pedaços (registro de extensão não visto): confira o arquivo da forma clássica
             attrs = std or 0
             seen: Set[Tuple[int, str]] = set()

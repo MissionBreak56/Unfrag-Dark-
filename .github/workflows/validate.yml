@@ -2,6 +2,9 @@ name: validar-no-windows
 
 # Roda o programa de verdade num Windows com NTFS (como administrador): compara a leitura da MFT com o
 # método clássico, desfragmenta uma pasta de teste e confere o conteúdo. Não bloqueia o release.
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
   push:
