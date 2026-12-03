@@ -1,6 +1,14 @@
 import errno
+import importlib.util
+from pathlib import Path
 
-from tools.audit_mft import _classify, _is_under_error, _walk_all
+_audit_path = Path(__file__).resolve().parents[1] / "tools" / "audit_mft.py"
+_audit_spec = importlib.util.spec_from_file_location("audit_mft", _audit_path)
+_audit_module = importlib.util.module_from_spec(_audit_spec)
+_audit_spec.loader.exec_module(_audit_module)
+_classify = _audit_module._classify
+_is_under_error = _audit_module._is_under_error
+_walk_all = _audit_module._walk_all
 
 
 def test_walk_all_includes_small_and_large_files(tmp_path):
