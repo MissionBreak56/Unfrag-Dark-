@@ -159,7 +159,7 @@ def main() -> int:
                 continue
             failure = info.skip or ""
             if failure.startswith(("inacessível:", "erro:")):
-                match = re.search(r"(?:erro Win32\s+|\\[Errno\s+)(\\d+)", failure, re.IGNORECASE)
+                match = re.search(r"(?:erro Win32\s+|\[Errno\s+)(\d+)", failure, re.IGNORECASE)
                 native_code = int(match.group(1)) if match else None
                 file_errors.append({"path": path, "operation": "FSCTL_GET_RETRIEVAL_POINTERS",
                                     "error_type": "OSError", "winerror": native_code,
