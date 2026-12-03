@@ -59,3 +59,10 @@ def test_missing_path_under_failed_directory_is_not_compared():
     assert not _is_under_error("C:\\public\\a.bin", errors)
     stable = (1024, 100, 0)
     assert _classify(None, None, stable, stable, "C:\\private\\a.bin", errors) == "not_compared"
+
+
+def test_file_query_failure_is_not_reported_as_missing_from_classic():
+    stable = (1024, 100, 0)
+    left = ("C:\\a.bin", 1024, 0, [(0, 10, 1)])
+    errors = [{"path": "C:\\a.bin", "operation": "FSCTL_GET_RETRIEVAL_POINTERS"}]
+    assert _classify(left, None, stable, stable, "C:\\a.bin", [], errors) == "not_compared"
