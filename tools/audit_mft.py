@@ -20,20 +20,6 @@ def _long(path: str) -> str:
     return "\\\\?\\" + os.path.abspath(path)
 
 
-def _snapshot(path: str):
-    try:
-        st = os.stat(_long(path), follow_symlinks=False)
-        return (st.st_size, st.st_mtime_ns, getattr(st, "st_file_attributes", 0))
-    except OSError:
-        return None
-
-
-def _signature(extents):
-    if extents is None:
-        return None
-    return [(int(e.vcn), int(e.lcn), int(e.length)) for e in extents]
-
-
 def _error_record(path: str, operation: str, exc: OSError) -> dict:
     return {
         "path": path,
@@ -71,9 +57,10 @@ def _walk_all(root: str, errors: list) -> dict:
                         stack.append(entry.path)
                         continue
                     if st.st_size:
-                        key = entry.path.casefold()
-                        found[key] = (entry.path, st.st_size, attrs,
-                                      (st.st_size, st.st_mtime_ns, attrs))
+                        found[entry.path.casefold()] = (
+                            entry.path, st.st_size, attrs,
+                            (st.st_size, st.st_mtime_ns, attrs),
+                        )
                 except OSError as exc:
                     errors.append(_error_record(entry.path, "stat", exc))
     return found
@@ -93,17 +80,19 @@ def _is_under_error(path: str, errors: list) -> bool:
     return False
 
 
-def _classify(left, right, before, after, path, directory_errors):
+def _classify(left, right, before, after, path, directory_errors, file_errors=None):
     """Classifica sem confundir falha de coleta com divergência entre métodos."""
+    file_errors = file_errors or []
+    if any(os.path.normcase(os.path.abspath(e["path"])) ==
+           os.path.normcase(os.path.abspath(path)) for e in file_errors):
+        return "not_compared"
     if before is None or after is None or before != after:
         return "changed_during_audit"
+    if _is_under_error(path, directory_errors):
+        return "not_compared"
     if left is None:
-        if _is_under_error(path, directory_errors):
-            return "not_compared"
         return "missing_from_mft"
     if right is None:
-        if _is_under_error(path, directory_errors):
-            return "not_compared"
         return "missing_from_classic"
     if left[1] != right[1]:
         return "size_mismatch"
@@ -141,8 +130,7 @@ def main() -> int:
         root = f"{letter}:\\"
         directory_errors = []
         before_map = _walk_all(root, directory_errors)
-        if not volume.use_mft:
-            volume.use_mft = True
+        volume.use_mft = True
         mft_entries = volume._mft_entries()
         mft_map = {
             p.casefold(): (p, size, attrs, _signature(extents))
@@ -175,14 +163,12 @@ def main() -> int:
         counts = {}
         keys = sorted(set(mft_map) | set(classic_map) | set(before_map) | set(after_map))
         for key in keys:
-            left = mft_map.get(key)
-            right = classic_map.get(key)
-            prior = before_map.get(key)
-            later = after_map.get(key)
+            left, right = mft_map.get(key), classic_map.get(key)
+            prior, later = before_map.get(key), after_map.get(key)
             path = (left or right or prior or later)[0]
             before = prior[3] if prior else None
             after = later[3] if later else None
-            status = _classify(left, right, before, after, path, directory_errors)
+            status = _classify(left, right, before, after, path, directory_errors, file_errors)
             counts[status] = counts.get(status, 0) + 1
             rows.append({
                 "path": path,
