@@ -148,6 +148,7 @@ def main() -> int:
         after_errors = []
         after_map = _walk_all(root, after_errors)
         directory_errors.extend(after_errors)
+        file_errors.extend(e for e in directory_errors if e.get("operation") == "stat")
         for key, (path, size, attrs, _snapshot_value) in after_map.items():
             info = volume._scan(path, size, attrs)
             if info is None:
@@ -192,6 +193,7 @@ def main() -> int:
             "schema": 2,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "volume": f"{letter}:",
+            "read_only": True,
             "source_read_only": True,
             "output_path": str(output),
             "method": "pre-scan snapshot + raw MFT scan + full classic per-file FSCTL_GET_RETRIEVAL_POINTERS",
