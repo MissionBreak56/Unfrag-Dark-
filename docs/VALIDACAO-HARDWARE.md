@@ -55,9 +55,9 @@ Aprovar somente se a análise terminar sem erro inesperado, os arquivos mantiver
 Para comparar a enumeração bruta da MFT com os extents consultados individualmente ao Windows, execute em um volume NTFS de teste, com PowerShell aberto como Administrador:
 
 ```powershell
-python tools/audit_mft.py X: --output mft-audit.json
+python tools/audit_mft.py X: --output D:\\auditoria\\mft-audit.json
 ```
 
-O utilitário é somente-leitura: não move nem altera arquivos. O JSON registra, por caminho, extents de cada método e classifica os casos como `match`, `extent_mismatch`, `size_mismatch`, `missing_from_mft`, `missing_from_classic`, `unavailable_extents` ou `changed_during_audit`. A classificação `changed_during_audit` indica que tamanho, data de modificação ou atributos mudaram durante a coleta; não deve ser tratada como erro da MFT.
+O utilitário não move, desfragmenta nem altera os arquivos de origem. Ele grava o JSON no caminho passado em `--output`; salve-o em outro volume para evitar gravações no volume examinado. A partir do schema 2, a coleta faz uma fotografia da árvore antes da leitura bruta da MFT, inclui arquivos pequenos nos dois métodos e registra falhas de enumeração de diretórios e consultas por arquivo. Os estados incluem `match`, `extent_mismatch`, `size_mismatch`, `missing_from_mft`, `missing_from_classic`, `unavailable_extents`, `changed_during_audit` e `not_compared`. Falhas de consulta não são interpretadas como divergência: aparecem em `file_errors`/`directory_errors` e resultam em `not_compared`. A comparação de metadados não detecta toda alteração de alocação que ocorra sem mudança de tamanho, mtime ou atributos.
 
 Faça a coleta preferencialmente em um volume de teste estável. Antes de compartilhar o JSON, revise e remova caminhos e nomes privados. Para investigar as 44 divergências históricas, é necessário executar essa auditoria no mesmo volume e cenário que geraram a comparação original; os dados antigos não foram preservados no repositório, então uma execução nova não prova retroativamente a causa das 44 diferenças.
