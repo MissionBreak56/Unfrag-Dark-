@@ -53,12 +53,14 @@ def test_classify_preserves_unavailable_extents_and_size_mismatch():
     assert _classify(left, right, stable, stable, "C:\\a.bin", []) == "size_mismatch"
 
 
-def test_missing_path_under_failed_directory_is_not_compared():
-    errors = [{"path": "C:\\private", "operation": "scandir"}]
-    assert _is_under_error("C:\\private\\a.bin", errors)
-    assert not _is_under_error("C:\\public\\a.bin", errors)
+def test_missing_path_under_failed_directory_is_not_compared(tmp_path):
+    private = tmp_path / "private"
+    public = tmp_path / "public"
+    errors = [{"path": str(private), "operation": "scandir"}]
+    assert _is_under_error(str(private / "a.bin"), errors)
+    assert not _is_under_error(str(public / "a.bin"), errors)
     stable = (1024, 100, 0)
-    assert _classify(None, None, stable, stable, "C:\\private\\a.bin", errors) == "not_compared"
+    assert _classify(None, None, stable, stable, str(private / "a.bin"), errors) == "not_compared"
 
 
 def test_file_query_failure_is_not_reported_as_missing_from_classic():
