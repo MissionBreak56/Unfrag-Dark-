@@ -368,11 +368,11 @@ class WindowsVolume(VolumeBackend):
         try:
             h = _open(_long(path), FILE_READ_ATTRIBUTES)
         except OSError as exc:
-            return FileInfo(path, size, [], "inacessível: %s" % exc.strerror) if size else None
+            return FileInfo(path, size, [], "inacessível: %s" % exc) if size else None
         try:
             return FileInfo(path, size, self._extents(h), skip)
         except OSError as exc:
-            return FileInfo(path, size, [], "erro: %s" % exc.strerror)
+            return FileInfo(path, size, [], "erro: %s" % exc)
         finally:
             k32.CloseHandle(h)
 
