@@ -55,7 +55,7 @@ Aprovar somente se a análise terminar sem erro inesperado, os arquivos mantiver
 Para comparar a enumeração bruta da MFT com os extents consultados individualmente ao Windows, execute em um volume NTFS de teste, com PowerShell aberto como Administrador:
 
 ```powershell
-python tools/audit_mft.py X: --output D:\\auditoria\\mft-audit.json
+python tools/audit_mft.py X: --output D:\auditoria\mft-audit.json
 ```
 
 O utilitário não move, desfragmenta nem altera os arquivos de origem. Ele grava o JSON no caminho passado em `--output`; salve-o em outro volume para evitar gravações no volume examinado. A partir do schema 2, a coleta faz uma fotografia da árvore antes da leitura bruta da MFT, inclui arquivos pequenos nos dois métodos e registra falhas de enumeração de diretórios e consultas por arquivo. Os estados incluem `match`, `extent_mismatch`, `size_mismatch`, `missing_from_mft`, `missing_from_classic`, `unavailable_extents`, `changed_during_audit` e `not_compared`. Falhas de consulta não são interpretadas como divergência: aparecem em `file_errors`/`directory_errors` e resultam em `not_compared`. A comparação de metadados não detecta toda alteração de alocação que ocorra sem mudança de tamanho, mtime ou atributos.
