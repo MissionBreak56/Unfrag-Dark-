@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -158,9 +159,11 @@ def main() -> int:
                 continue
             failure = info.skip or ""
             if failure.startswith(("inacessível:", "erro:")):
+                match = re.search(r"(?:erro Win32\\s+|\\[Errno\\s+)(\\d+)", failure, re.IGNORECASE)
+                native_code = int(match.group(1)) if match else None
                 file_errors.append({"path": path, "operation": "FSCTL_GET_RETRIEVAL_POINTERS",
-                                    "error_type": "OSError", "winerror": None,
-                                    "errno": None, "message": failure})
+                                    "error_type": "OSError", "winerror": native_code,
+                                    "errno": native_code, "message": failure})
                 extents = None
             else:
                 extents = _signature(info.extents)
