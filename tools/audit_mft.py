@@ -20,6 +20,12 @@ def _long(path: str) -> str:
     return "\\\\?\\" + os.path.abspath(path)
 
 
+def _signature(extents):
+    if extents is None:
+        return None
+    return [(int(e.vcn), int(e.lcn), int(e.length)) for e in extents]
+
+
 def _error_record(path: str, operation: str, exc: OSError) -> dict:
     return {
         "path": path,
