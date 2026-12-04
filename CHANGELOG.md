@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## v0.8.6
+- **Versão exibida:** corrige a constante interna do aplicativo, que permanecia em 0.8.4 mesmo com o pacote e a release em 0.8.5.
+- **Atualização:** sincroniza a versão interna, os metadados do pacote e a versão da release para evitar identificação incorreta e reinstalações desnecessárias.
+- **Testes:** adiciona uma regressão que compara a versão interna do aplicativo com os metadados instalados do pacote.
+
 ## v0.8.5
 - **Auditoria MFT:** adiciona ferramenta de auditoria independente para comparar a enumeração de arquivos com os registros da MFT e identificar divergências.
 - **Confiabilidade:** preserva detalhes de erros nativos, distingue falhas de consulta de extents de resultados vazios e registra snapshots de metadados antes e depois da leitura.
@@ -42,7 +47,7 @@ Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção
 
 ## v0.7.0
 - **Novo:** atualização automática para quem instalou pelo `UnfragSetup.exe`. Quando há versão nova, a barra de aviso ganha o botão **Atualizar agora**: o programa baixa o instalador da release, confere o SHA-256 com o `SHA256SUMS.txt` publicado, fecha, instala por cima (mantendo as configurações e os atalhos) e abre de novo sozinho.
-- Versões portáteis (`.exe` solto) continuam com o botão **Baixar**, que abre a página da release.
+- Versões portáteis (`UnfragDark.exe` e `unfrag.exe`) continuam com o botão **Baixar**, que abre a página da release.
 - O instalador ganhou um modo silencioso interno que espera o programa fechar; o registro de cada atualização fica em `%TEMP%\unfrag-setup.log`.
 
 ## v0.6.0
@@ -60,7 +65,7 @@ Cada versão tem uma seção `## vX.Y.Z`. O workflow de release usa essa seção
 - **Novo:** tempo restante estimado na análise e na desfragmentação (janela e linha de comando); as pausas não contam.
 - **Novo:** botão **Pausar / Retomar**; o Parar continua funcionando durante a pausa.
 - **Novo:** tarefa agendada **na inicialização do Windows** (`--frequency inicialização`), roda como SYSTEM antes de os programas abrirem arquivos. `pagefile.sys` e a MFT continuam não movíveis pela API.
-- **Novo:** a release agora é publicada automaticamente ao subir uma versão nova na `main`, com o texto vindo deste arquivo.
+- A release agora é publicada automaticamente ao subir uma versão nova na `main`, com o texto vindo deste arquivo.
 - **Interface:** cartões de estatísticas com a mesma altura e abas com tamanho fixo (trocar de aba não muda mais a altura da janela).
 
 ## v0.3.2
