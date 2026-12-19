@@ -379,13 +379,19 @@ class WindowsVolume(VolumeBackend):
                 part, next_vcn = parse_retrieval(buf, ret.value)  # lê direto do buffer, sem cópia
             except ValueError as exc:
                 raise ReadConsistencyError("FSCTL_GET_RETRIEVAL_POINTERS devolveu dados inconsistentes: %s" % exc) from exc
-            cursor = start.value
-            for extent in part:
-                if extent.vcn != cursor or extent.length <= 0:
-                    raise ReadConsistencyError("os extents NTFS têm lacunas, sobreposições ou tamanhos inválidos")
-                cursor += extent.length
-            if cursor != next_vcn or (not ok and not part):
-                raise ReadConsistencyError("a leitura dos extents NTFS não avançou de forma consistente")
+            # O campo StartingVcn pode ser maior que o solicitado na primeira página
+            # (p.ex. fluxos que não começam no VCN zero). Validamos a continuidade interna.
+            if not part:
+                if not ok:
+                    raise ReadConsistencyError("a leitura dos extents NTFS não avançou")
+            else:
+                cursor = part[0].vcn
+                for extent in part:
+                    if extent.vcn != cursor or extent.length <= 0:
+                        raise ReadConsistencyError("os extents NTFS têm lacunas, sobreposições ou tamanhos inválidos")
+                    cursor += extent.length
+                if cursor != next_vcn:
+                    raise ReadConsistencyError("a leitura dos extents NTFS não avançou de forma consistente")
             if extents:
                 extents.extend(part)
             else:
