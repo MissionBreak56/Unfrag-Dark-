@@ -26,7 +26,16 @@ from .. import mft
 from ..ntfs import parse_retrieval
 from ..scan import parallel_scan
 from ..system import resolve_threads
-from .base import MoveError, VolumeBackend, root_error
+from .base import MoveError, ReadConsistencyError, VolumeBackend, root_error
+
+# Falhas que indicam que os dados do volume não puderam ser lidos de forma confiável.
+_MEDIA_READ_ERRORS = {21, 23, 27, 1117, 1167, 1392, 1393}
+
+
+def _is_media_read_failure(exc: OSError) -> bool:
+    code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+    return code in _MEDIA_READ_ERRORS
+
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -239,18 +248,29 @@ class WindowsVolume(VolumeBackend):
         self._ssd = _query_ssd(self.letter)
         self._tls = threading.local()
         self._vol = _open("\\\\.\\%s:" % self.letter, GENERIC_READ, 0)
-        # GetDiskFreeSpaceW satura em 32 bits; o bitmap dá o número real de clusters
-        self._fix_total_clusters()
+        # GetDiskFreeSpaceW satura em 32 bits; o bitmap dá o número real de clusters.
+        try:
+            self._fix_total_clusters()
+        except Exception:
+            k32.CloseHandle(self._vol)
+            self._vol = None
+            raise
 
     def _fix_total_clusters(self) -> None:
         buf = ctypes.create_string_buffer(32)
         start = ctypes.c_int64(0)
         ret = wt.DWORD()
-        k32.DeviceIoControl(self._vol, FSCTL_GET_VOLUME_BITMAP, ctypes.byref(start), 8, buf, 32,
-                            ctypes.byref(ret), None)
-        if ret.value >= 16:
-            start_lcn, bitmap_size = struct.unpack_from("<qq", buf.raw, 0)
-            self.total_clusters = max(self.total_clusters, start_lcn + bitmap_size)
+        ok = k32.DeviceIoControl(self._vol, FSCTL_GET_VOLUME_BITMAP, ctypes.byref(start), 8, buf, 32,
+                                 ctypes.byref(ret), None)
+        err = ctypes.get_last_error()
+        if not ok and err != ERROR_MORE_DATA:
+            raise ReadConsistencyError("não foi possível determinar o tamanho real do bitmap NTFS (erro %d)" % err)
+        if ret.value < 16:
+            raise ReadConsistencyError("o Windows devolveu um cabeçalho de bitmap incompleto ao abrir o volume")
+        start_lcn, bitmap_size = struct.unpack_from("<qq", buf.raw, 0)
+        if start_lcn != 0 or bitmap_size <= 0:
+            raise ReadConsistencyError("a geometria do bitmap NTFS é inválida")
+        self.total_clusters = max(self.total_clusters, start_lcn + bitmap_size)
 
     @property
     def is_ssd(self) -> Optional[bool]:
@@ -295,23 +315,35 @@ class WindowsVolume(VolumeBackend):
     def read_bitmap(self) -> bytes:
         out = bytearray()
         start = 0
+        required = (self.total_clusters + 7) // 8
         size = (4 << 20) + 16
         buf = ctypes.create_string_buffer(size)
-        while start < self.total_clusters:
-            inbuf = ctypes.c_int64(start)
+        while len(out) < required:
+            requested = start
+            inbuf = ctypes.c_int64(requested)
             ret = wt.DWORD()
             ok = k32.DeviceIoControl(self._vol, FSCTL_GET_VOLUME_BITMAP, ctypes.byref(inbuf), 8,
                                      buf, size, ctypes.byref(ret), None)
             err = ctypes.get_last_error()
             if not ok and err != ERROR_MORE_DATA:
-                raise OSError(err, "FSCTL_GET_VOLUME_BITMAP falhou (erro %d)" % err)
-            # lê direto do buffer: `buf.raw` copiaria os 4 MiB inteiros a cada acesso
+                raise ReadConsistencyError("falha ao ler o bitmap NTFS (erro %d); operação interrompida" % err)
+            if ret.value < 16 or ret.value > size:
+                raise ReadConsistencyError("o Windows devolveu um bitmap truncado ou inválido")
             starting, bitmap_size = struct.unpack_from("<qq", buf, 0)
-            nbytes = min(ret.value - 16, (bitmap_size + 7) // 8)
-            out += ctypes.string_at(ctypes.addressof(buf) + 16, max(nbytes, 0))
-            start = starting + nbytes * 8
-            if ok or nbytes <= 0:
-                break
+            if starting != requested or bitmap_size <= 0:
+                raise ReadConsistencyError("o bitmap NTFS apresentou uma lacuna ou posição inesperada")
+            available = ret.value - 16
+            nbytes = min(available, (bitmap_size + 7) // 8, required - len(out))
+            if nbytes <= 0:
+                raise ReadConsistencyError("a leitura do bitmap NTFS não avançou; operação interrompida")
+            out.extend(ctypes.string_at(ctypes.addressof(buf) + 16, nbytes))
+            start = requested + nbytes * 8
+            if ok and len(out) < required:
+                raise ReadConsistencyError(
+                    "o Windows encerrou a leitura antes do fim do volume (%d de %d bytes)"
+                    % (len(out), required))
+        if len(out) != required:
+            raise ReadConsistencyError("o bitmap NTFS não cobre todos os clusters do volume")
         return bytes(out)
 
     # --- arquivos ----------------------------------------------------------
@@ -337,11 +369,23 @@ class WindowsVolume(VolumeBackend):
                 if err == ERROR_HANDLE_EOF:
                     return extents
                 if err != ERROR_MORE_DATA:
-                    raise OSError(err, "FSCTL_GET_RETRIEVAL_POINTERS falhou (erro %d)" % err)
+                    exc = OSError(err, "FSCTL_GET_RETRIEVAL_POINTERS falhou (erro %d)" % err)
+                    if _is_media_read_failure(exc):
+                        raise ReadConsistencyError(str(exc)) from exc
+                    raise exc
+            if ret.value < 16 or ret.value > size:
+                raise ReadConsistencyError("FSCTL_GET_RETRIEVAL_POINTERS devolveu um buffer inválido")
             try:
                 part, next_vcn = parse_retrieval(buf, ret.value)  # lê direto do buffer, sem cópia
-            except ValueError:
-                raise OSError(err, "FSCTL_GET_RETRIEVAL_POINTERS devolveu dados incompletos")
+            except ValueError as exc:
+                raise ReadConsistencyError("FSCTL_GET_RETRIEVAL_POINTERS devolveu dados inconsistentes: %s" % exc) from exc
+            cursor = start.value
+            for extent in part:
+                if extent.vcn != cursor or extent.length <= 0:
+                    raise ReadConsistencyError("os extents NTFS têm lacunas, sobreposições ou tamanhos inválidos")
+                cursor += extent.length
+            if cursor != next_vcn or (not ok and not part):
+                raise ReadConsistencyError("a leitura dos extents NTFS não avançou de forma consistente")
             if extents:
                 extents.extend(part)
             else:
@@ -354,11 +398,17 @@ class WindowsVolume(VolumeBackend):
         try:
             size = os.stat(_long(path)).st_size  # \\?\: caminhos com mais de 260 caracteres também funcionam
             h = _open(_long(path), FILE_READ_ATTRIBUTES)
-        except OSError:
+        except OSError as exc:
+            if _is_media_read_failure(exc):
+                raise ReadConsistencyError("falha de leitura ao abrir %s: %s" % (path, exc)) from exc
             return None
         try:
             return FileInfo(path, size, self._extents(h))
-        except OSError:
+        except ReadConsistencyError:
+            raise
+        except OSError as exc:
+            if _is_media_read_failure(exc):
+                raise ReadConsistencyError("falha de leitura dos extents de %s: %s" % (path, exc)) from exc
             return None
         finally:
             k32.CloseHandle(h)
@@ -368,10 +418,16 @@ class WindowsVolume(VolumeBackend):
         try:
             h = _open(_long(path), FILE_READ_ATTRIBUTES)
         except OSError as exc:
+            if _is_media_read_failure(exc):
+                raise ReadConsistencyError("falha de leitura ao abrir %s: %s" % (path, exc)) from exc
             return FileInfo(path, size, [], "inacessível: %s" % exc) if size else None
         try:
             return FileInfo(path, size, self._extents(h), skip)
+        except ReadConsistencyError:
+            raise
         except OSError as exc:
+            if _is_media_read_failure(exc):
+                raise ReadConsistencyError("falha de leitura dos extents de %s: %s" % (path, exc)) from exc
             return FileInfo(path, size, [], "erro: %s" % exc)
         finally:
             k32.CloseHandle(h)
@@ -386,7 +442,9 @@ class WindowsVolume(VolumeBackend):
             d = stack.pop()
             try:
                 it = os.scandir(d)
-            except OSError:
+            except OSError as exc:
+                if _is_media_read_failure(exc):
+                    raise ReadConsistencyError("falha física ao enumerar %s: %s" % (d, exc)) from exc
                 continue
             with it:
                 for e in it:
@@ -398,7 +456,9 @@ class WindowsVolume(VolumeBackend):
                                 stack.append(e.path)
                             continue
                         size = st.st_size
-                    except OSError:
+                    except OSError as exc:
+                        if _is_media_read_failure(exc):
+                            raise ReadConsistencyError("falha física ao consultar %s: %s" % (e.path, exc)) from exc
                         continue
                     if size == 0:
                         continue
@@ -435,6 +495,8 @@ class WindowsVolume(VolumeBackend):
         if self.use_mft and whole_volume:
             try:
                 entries = self._mft_entries()
+            except ReadConsistencyError:
+                raise
             except (mft.Unsupported, OSError, ValueError, IndexError, struct.error, MemoryError) as exc:
                 self.mft_error = "%s: %s" % (type(exc).__name__, exc)
                 entries = None
@@ -449,13 +511,18 @@ class WindowsVolume(VolumeBackend):
     def _read_volume(self, offset: int, n: int) -> bytes:
         """Lê `n` bytes do volume bruto (deslocamento e tamanho múltiplos do setor)."""
         if not k32.SetFilePointerEx(self._vol, offset, None, 0):
-            raise _winerr("SetFilePointerEx falhou")
+            exc = _winerr("SetFilePointerEx falhou")
+            raise ReadConsistencyError(str(exc)) from exc
         buf = getattr(self._tls, "rawbuf", None)
         if buf is None or len(buf) < n:
             buf = self._tls.rawbuf = ctypes.create_string_buffer(max(n, 4 << 20))
         got = wt.DWORD(0)
         if not k32.ReadFile(self._vol, buf, n, ctypes.byref(got), None):
-            raise _winerr("ReadFile no volume falhou (deslocamento %d)" % offset)
+            exc = _winerr("ReadFile no volume falhou (deslocamento %d)" % offset)
+            raise ReadConsistencyError(str(exc)) from exc
+        if got.value != n:
+            raise ReadConsistencyError(
+                "leitura curta do volume no deslocamento %d: %d de %d bytes" % (offset, got.value, n))
         return ctypes.string_at(ctypes.addressof(buf), got.value)
 
     def _ntfs_volume_data(self) -> dict:
@@ -511,6 +578,8 @@ class WindowsVolume(VolumeBackend):
         try:
             h = _open(_long(path), FILE_READ_ATTRIBUTES)
         except OSError as exc:
+            if _is_media_read_failure(exc):
+                raise ReadConsistencyError("falha de dispositivo ao abrir arquivo para movimentação: %s" % exc) from exc
             raise MoveError(str(exc))
         try:
             data = MOVE_FILE_DATA(h, vcn, lcn, count)
@@ -518,6 +587,8 @@ class WindowsVolume(VolumeBackend):
             if not k32.DeviceIoControl(self._vol, FSCTL_MOVE_FILE, ctypes.byref(data),
                                        ctypes.sizeof(data), None, 0, ctypes.byref(ret), None):
                 err = ctypes.get_last_error()
+                if _is_media_read_failure(OSError(err, "FSCTL_MOVE_FILE")):
+                    raise ReadConsistencyError("falha física durante FSCTL_MOVE_FILE (erro Win32 %d)" % err)
                 raise MoveError("FSCTL_MOVE_FILE falhou (erro Win32 %d)" % err)
         finally:
             k32.CloseHandle(h)

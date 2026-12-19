@@ -11,6 +11,10 @@ class MoveError(Exception):
     """Falha ao mover clusters (arquivo em uso, destino ocupado, acesso negado...)."""
 
 
+class ReadConsistencyError(OSError):
+    """Leitura do volume incompleta, inválida ou inconsistente; nenhuma nova movimentação é segura."""
+
+
 def root_error(root: str, letter: str) -> Optional[str]:
     """Mensagem de erro se `root` (pasta/arquivo da análise parcial) NÃO estiver na unidade `letter`.
 

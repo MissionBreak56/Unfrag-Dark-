@@ -65,6 +65,16 @@ def test_analyze_demo():
     assert r.free_clusters == len(vol.free_clusters())
 
 
+def test_analyze_aborts_when_volume_bitmap_is_incomplete():
+    from unfrag.backends.base import ReadConsistencyError
+
+    vol = FakeVolume(200)
+    vol.add_file("C:\\valid.bin", [1, 2, 3])
+    vol.read_bitmap = lambda: b"\\x00"
+    with pytest.raises(ReadConsistencyError, match="bitmap incompleto"):
+        Engine(vol).analyze()
+
+
 @pytest.mark.parametrize("mode", ["defrag", "quick", "freespace"])
 def test_defrag_reduces_fragmentation_and_keeps_integrity(mode):
     vol = FakeVolume.demo(seed=2)

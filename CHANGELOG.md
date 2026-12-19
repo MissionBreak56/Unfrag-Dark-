@@ -1,5 +1,13 @@
 # Histórico de mudanças
 
+## v0.8.7
+- **Leitura segura:** interrompe análise e desfragmentação quando o bitmap NTFS está truncado, apresenta lacunas ou não avança, ou quando leituras de extents/MFT revelam dados inválidos ou falhas físicas.
+- **Recuperação após interrupção:** adiciona journal durável por volume, registra a intenção antes de cada bloco de movimentação e confirma checkpoints depois dele; ao reiniciar, reanalisa o volume inteiro e reconcilia o estado real sem repetir movimentos ambíguos.
+- **Falha segura:** erros do journal, leituras incompletas e impossibilidade de confirmar a localização de arquivos movidos bloqueiam novas movimentações em vez de continuar com um mapa possivelmente desatualizado.
+- **Alertas de saúde:** faz uma leitura inicial e verificações periódicas em segundo plano, inclusive na bandeja; notifica quando um disco passa a Atenção/Ruim ou piora de nível, orienta backup/verificação e evita repetir alertas idênticos.
+- **Testes:** cobre bitmap incompleto, journal persistente/corrompido, interrupção simulada durante movimento, reconciliação após reinicialização e mensagens de alerta.
+- **Compatibilidade:** arquivos bloqueados ou sem permissão continuam sendo ignorados quando não há evidência de falha física de leitura; modos e opções existentes permanecem disponíveis.
+
 ## v0.8.6
 - **Versão exibida:** corrige a constante interna do aplicativo, que permanecia em 0.8.4 mesmo com o pacote e a release em 0.8.5.
 - **Atualização:** sincroniza a versão interna, os metadados do pacote e a versão da release para evitar identificação incorreta e reinstalações desnecessárias.

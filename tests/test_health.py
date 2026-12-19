@@ -128,6 +128,21 @@ def test_evaluate_levels():
     assert disk(attrs=[SmartAttr(3, "Partida", 10, 10, 20, 0)]).status == BAD
 
 
+def test_health_alert_message_only_warns_for_actionable_risks():
+    good = disk(health="Healthy")
+    unknown = disk()
+    caution = disk(health="Warning")
+    bad = disk(health="Unhealthy")
+
+    assert health.alert_message(good) == ""
+    assert health.alert_message(unknown) == ""
+    assert "atenção" in health.alert_message(caution).lower()
+    assert "disco 0" in health.alert_message(caution).lower()
+    assert "backup" in health.alert_message(caution).lower()
+    assert "crítica" in health.alert_message(bad).lower()
+    assert "imediatamente" in health.alert_message(bad).lower()
+
+
 def test_evaluate_temperature_depends_on_media():
     assert disk(media="HDD", temperature=50).status == GOOD
     assert disk(media="HDD", temperature=55).status == CAUTION

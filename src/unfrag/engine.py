@@ -18,8 +18,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from .backends.base import MoveError, VolumeBackend
+from .backends.base import MoveError, ReadConsistencyError, VolumeBackend
 from .freespace import FreeMap
+from .recovery import OperationJournal
 from .model import AnalysisResult, Extent, FileInfo
 from .scan import gc_paused, parallel_scan
 from .system import resolve_threads
@@ -90,7 +91,7 @@ class Report:
 class Engine:
     def __init__(self, backend: VolumeBackend, progress: Optional[ProgressFn] = None,
                  cancel: Optional[threading.Event] = None,
-                 chunk: int = MOVE_CHUNK_CLUSTERS):
+                 chunk: int = MOVE_CHUNK_CLUSTERS, journal: Optional[OperationJournal] = None):
         self.backend = backend
         self.progress = progress
         self.cancel = cancel or threading.Event()
@@ -103,6 +104,7 @@ class Engine:
         self.trivial_bytes = 0
         self.hardlinks = 0
         self._touched: set = set()  # arquivos movidos (ou que falharam) desde a última análise
+        self.journal = journal if journal is not None else OperationJournal.for_backend(backend)
 
     # --- utilidades --------------------------------------------------------
     def _emit(self, phase: str, done: int, total: int, msg: str = "") -> None:
@@ -116,6 +118,20 @@ class Engine:
             raise Cancelled()
 
     # --- análise -----------------------------------------------------------
+    def _read_bitmap(self) -> bytes:
+        total = int(self.backend.total_clusters)
+        if total <= 0:
+            raise ReadConsistencyError("o volume informou uma quantidade inválida de clusters")
+        bitmap = self.backend.read_bitmap()
+        if not isinstance(bitmap, (bytes, bytearray, memoryview)):
+            raise ReadConsistencyError("o backend não devolveu um bitmap de clusters válido")
+        required = (total + 7) // 8
+        if len(bitmap) < required:
+            raise ReadConsistencyError(
+                "bitmap incompleto: o Windows informou %d de %d bytes; análise e movimentação foram interrompidas"
+                % (len(bitmap), required))
+        return bytes(bitmap[:required])
+
     def analyze(self, root: Optional[str] = None, recurse: bool = True) -> AnalysisResult:
         t0 = time.time()
         self.files = {}
@@ -124,7 +140,7 @@ class Engine:
         self._touched = set()
         seen = set()
         self._emit("scan", 0, 0, "lendo o mapa de clusters…")
-        bitmap = self.backend.read_bitmap()
+        bitmap = self._read_bitmap()
         self.free = FreeMap.from_bitmap(bitmap, self.backend.total_clusters)
         n = 0
         files = self.files
@@ -182,21 +198,40 @@ class Engine:
         if opts.mode not in MODES:
             raise ValueError("modo desconhecido: %r (use %s)" % (opts.mode, ", ".join(MODES)))
         report = Report(mode=opts.mode)
-        # SSD: confere ANTES de analisar (a análise de um volume grande demora minutos)
-        if self.backend.is_ssd and not opts.force_ssd:
-            raise SsdSkipped("o volume é um SSD: desfragmentar não melhora o desempenho e só gasta a vida "
-                             "útil da unidade; use a otimização TRIM (comando 'trim') ou, se tiver certeza, "
-                             "force a desfragmentação")
-        if self.backend.is_ssd is None:
-            report.notes.append("não foi possível identificar se o volume é SSD ou HDD; "
-                                "se for SSD, prefira a otimização TRIM")
+        journal_started = False
         try:
+            # Uma execução anterior nunca é repetida: primeiro reconcilia o estado real do volume.
+            if self.journal:
+                pending = self.journal.pending()
+                if pending:
+                    self._emit("scan", 0, 0, "recuperando uma operação interrompida: reanalisando o volume…")
+                    self.analyze(None, True)
+                    self.journal.finish("recovered")
+                    report.notes.append(
+                        "uma operação anterior foi interrompida; o volume inteiro foi reanalisado e "
+                        "o estado real foi reconciliado. Nenhuma movimentação anterior foi repetida."
+                    )
+
+            if self.backend.is_ssd and not opts.force_ssd:
+                raise SsdSkipped("o volume é um SSD: desfragmentar não melhora o desempenho e só gasta a vida "
+                                 "útil da unidade; use a otimização TRIM (comando 'trim') ou, se tiver certeza, "
+                                 "force a desfragmentação")
+            if self.backend.is_ssd is None:
+                report.notes.append("não foi possível identificar se o volume é SSD ou HDD; "
+                                    "se for SSD, prefira a otimização TRIM")
+
             report.before = self.analyze(opts.root, opts.recurse)
-            if (report.before.fragmentation_percent < opts.min_fragmentation
-                    and opts.mode != "freespace"):
+            below_threshold = (report.before.fragmentation_percent < opts.min_fragmentation
+                               and opts.mode != "freespace")
+            if below_threshold:
                 report.notes.append("fragmentação abaixo do mínimo (%.1f%% < %.1f%%); nada a fazer"
                                     % (report.before.fragmentation_percent, opts.min_fragmentation))
             else:
+                if self.journal:
+                    volume = getattr(self.backend, "letter", "volume")
+                    volume = "%s:" % str(volume).rstrip(":") if volume != "volume" else "volume"
+                    self.journal.start(volume, opts.mode)
+                    journal_started = True
                 self._defrag_pass(opts, report)
                 if opts.mode == "freespace":
                     self._compact(opts, report)
@@ -204,13 +239,31 @@ class Engine:
                     self._to_end(opts, report)
         except Cancelled:
             report.cancelled = True
-        if report.cancelled or not opts.verify:
-            self.result = self._summarize()
-            report.after = self.result
-        elif opts.full_rescan or not self._touched:
-            report.after = self.analyze(opts.root, opts.recurse)
-        else:
-            report.after = self._verify_touched(report)
+        except BaseException as exc:
+            if journal_started and self.journal:
+                try:
+                    self.journal.mark_recovery_required(str(exc))
+                except Exception:
+                    pass
+            raise
+
+        try:
+            if report.cancelled or not opts.verify:
+                self.result = self._summarize()
+                report.after = self.result
+            elif opts.full_rescan or not self._touched:
+                report.after = self.analyze(opts.root, opts.recurse)
+            else:
+                report.after = self._verify_touched(report)
+            if journal_started and self.journal:
+                self.journal.finish("cancelled" if report.cancelled else "completed")
+        except BaseException as exc:
+            if journal_started and self.journal:
+                try:
+                    self.journal.mark_recovery_required(str(exc))
+                except Exception:
+                    pass
+            raise
         report.seconds = time.time() - t0
         return report
 
@@ -248,7 +301,7 @@ class Engine:
         t0 = time.time()
         paths = sorted(self._touched)
         self._emit("scan", 0, len(paths), "verificando os arquivos movidos…")
-        self.free = FreeMap.from_bitmap(self.backend.read_bitmap(), self.backend.total_clusters)
+        self.free = FreeMap.from_bitmap(self._read_bitmap(), self.backend.total_clusters)
 
         def fetch(p: str):
             return (p, self.backend.get_file(p))
@@ -257,9 +310,8 @@ class Engine:
         with gc_paused():
             for i, (p, info) in enumerate(parallel_scan(paths, fetch, workers=workers)):
                 if info is None:
-                    self.files.pop(p, None)
-                else:
-                    self.files[p] = info
+                    raise ReadConsistencyError("não foi possível reler o arquivo movido durante a verificação: %s" % p)
+                self.files[p] = info
                 if i % 200 == 0:
                     self._check_cancel()
                     self._emit("scan", i, len(paths), p)
@@ -352,22 +404,30 @@ class Engine:
                 # interromper uma chamada WinAPI no meio de uma movimentação.
                 self._check_cancel()
                 n = min(self.chunk, clusters - done)
+                if self.journal:
+                    self.journal.before_chunk(f.path, first_vcn + done, target + done, n)
                 self.backend.move_clusters(f.path, first_vcn + done, target + done, n)
                 done += n
+                if self.journal:
+                    self.journal.after_chunk()
         except Cancelled:
             # Um ou mais blocos já podem ter sido movidos. Atualiza o estado real
-            # antes de propagar o cancelamento para não deixar o mapa local obsoleto.
+            # antes de propagar o cancelamento; falhar nessa leitura bloqueia a operação.
             if done:
                 report.clusters_moved += done
                 self._touched.add(f.path)
-                try:
-                    self._resync(f.path)
-                except (MoveError, OSError) as exc:
-                    report.failed.append((f.path, "cancelado após movimentação parcial; ressincronização falhou: %s" % exc))
+                self._resync(f.path)
+            raise
+        except ReadConsistencyError:
             raise
         except (MoveError, OSError) as exc:
-            report.failed.append((f.path, str(exc)))
+            # Falha de movimentação pode ocorrer depois de uma alteração parcial.
+            # Só continua quando a releitura confirma o estado real do volume e do arquivo.
             self._resync(f.path)
+            pending = self.journal.pending() if self.journal else None
+            if pending and pending.get("pending_chunk"):
+                self.journal.reconcile("movimentação falhou; estado reconciliado por releitura")
+            report.failed.append((f.path, str(exc)))
             self._touched.add(f.path)
             return False
         try:
@@ -384,7 +444,8 @@ class Engine:
 
     def _resync(self, path: str) -> None:
         """Após uma falha, relê o bitmap e o arquivo para não confiar em estado velho."""
-        self.free = FreeMap.from_bitmap(self.backend.read_bitmap(), self.backend.total_clusters)
+        self.free = FreeMap.from_bitmap(self._read_bitmap(), self.backend.total_clusters)
         fresh = self.backend.get_file(path)
-        if fresh is not None:
-            self.files[path] = fresh
+        if fresh is None:
+            raise ReadConsistencyError("não foi possível confirmar a localização atual do arquivo: %s" % path)
+        self.files[path] = fresh

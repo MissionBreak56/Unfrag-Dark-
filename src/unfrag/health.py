@@ -256,6 +256,16 @@ def evaluate(d: DiskHealth) -> DiskHealth:
     return d
 
 
+def alert_message(d: DiskHealth) -> str:
+    """Mensagem para condições que exigem atenção; dados desconhecidos não geram falso alarme."""
+    if d.status not in (CAUTION, BAD):
+        return ""
+    details = "; ".join(reason.rstrip(".") for reason in d.reasons) or "o Windows sinalizou uma condição de atenção"
+    if d.status == BAD:
+        return "%s: saúde crítica. %s. Faça backup imediatamente e evite novas gravações." % (d.title, details)
+    return "%s: atenção à saúde do disco. %s. Faça backup e verifique a unidade." % (d.title, details)
+
+
 # --- leitura da resposta do PowerShell -----------------------------------------------------------
 
 def _as_list(v) -> list:

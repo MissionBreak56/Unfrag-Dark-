@@ -387,6 +387,9 @@ class App:
             self._log("Última execução agendada (%s): %s" % (run.get("when", "?"), run.get("message", "")))
         if IS_WINDOWS and not self.demo:
             threading.Thread(target=lambda: self.q.put(("startup_state", startup.is_enabled())), daemon=True).start()
+        if not self.demo:
+            self.root.after(1500, self._load_health)
+            self.root.after(10 * 60 * 1000, self._periodic_health_check)
         if self.v_updates.get() and not self.demo and time.time() - float(self.settings.get("last_update_check") or 0) > 6 * 3600:
             self.root.after(4000, lambda: self.check_updates(False))
 
@@ -668,6 +671,7 @@ class App:
         self._health_time = 0.0
         self._health_sel: Optional[int] = None                # número do disco mostrado na aba Saúde
         self._health_idx = -1
+        self._health_alert_states: Dict[str, int] = {}          # evita repetir o mesmo alerta a cada atualização
         self.v_battery = tk.BooleanVar(value=s.get("skip_battery", True))
         self.v_recurse = tk.BooleanVar(value=True)
         self.v_large = tk.IntVar(value=s.get("move_large_mb", 0))
@@ -1106,6 +1110,15 @@ class App:
         if i == self._health_idx and not self._health_busy and time.time() - self._health_time > 120:
             self._load_health()
 
+    def _periodic_health_check(self) -> None:
+        """Atualiza S.M.A.R.T. em segundo plano mesmo quando a janela está na bandeja."""
+        if not self.demo and not self._health_busy:
+            self._load_health()
+        try:
+            self.root.after(10 * 60 * 1000, self._periodic_health_check)
+        except tk.TclError:
+            pass
+
     def _load_health(self) -> None:
         if self._health_busy:
             return
@@ -1121,6 +1134,28 @@ class App:
             self.q.put(("health", rep))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _notify_health_alerts(self, report: health.HealthReport) -> None:
+        """Notifica quando um disco entra em Atenção/Ruim ou piora de nível."""
+        priority = {health.UNKNOWN: 0, health.GOOD: 1, health.CAUTION: 2, health.BAD: 3}
+        alerts = []
+        for disk in report.disks:
+            key = disk.serial.strip() or "%d:%s" % (disk.number, disk.model)
+            level = priority.get(disk.status, 0)
+            previous = self._health_alert_states.get(key, 0)
+            if level >= 2 and level > previous:
+                message = health.alert_message(disk)
+                if message:
+                    alerts.append(message)
+            self._health_alert_states[key] = level
+        if not alerts:
+            return
+        message = "\\n\\n".join(alerts[:3])
+        self._log("Alerta de saúde: " + message.replace("\\n", " "))
+        if self._hidden and self.tray:
+            self.tray.notify(message[:900], "Alerta de saúde do disco")
+        else:
+            messagebox.showwarning("Alerta de saúde do disco", message)
 
     def _health_pick(self) -> None:
         disks = self._health.disks if self._health else []
@@ -1393,6 +1428,8 @@ class App:
             self.btn_health.configure(state="normal")
             self.v_health_info.set("Atualizado às %s." % time.strftime("%H:%M:%S"))
             self._render_health_list()
+            if not self.demo and not m[1].error:
+                self._notify_health_alerts(m[1])
             return
         if kind == "progress":
             _, phase, done, total, msg = m
@@ -1485,6 +1522,8 @@ class App:
                                                        fmt_bytes(rep.clusters_moved * cs)))
             self._log("Desfragmentados %d, compactados %d, movidos ao fim %d, falhas %d, ignorados %d (%.1fs)" % (
                 rep.defragmented, rep.compacted, rep.moved_to_end, len(rep.failed), len(rep.skipped), rep.seconds))
+            for note in rep.notes:
+                self._log("  " + note)
             for p, why in rep.failed[:20]:
                 self._log("  falha: %s — %s" % (p, why))
             self.v_status.set("Cancelado." if rep.cancelled else "Concluído em %.1f s." % rep.seconds)
