@@ -8,6 +8,7 @@ import subprocess
 import sys
 from typing import List
 
+from . import protected
 from .system import NO_WINDOW
 
 TASK_FOLDER = "UnfragDark"
@@ -87,7 +88,18 @@ def delete_managed_tasks() -> List[str]:
     return removed
 
 
+def secure_args(args: List[str]) -> List[str]:
+    """Troca, no /TR de uma criação, o .exe atual pela cópia protegida em Program Files."""
+    if "/Create" not in args or "/TR" not in args or not protected.active():
+        return args
+    out = list(args)
+    i = out.index("/TR") + 1
+    out[i] = out[i].replace('"%s"' % sys.executable, '"%s"' % protected.protected_exe(), 1)
+    return out
+
+
 def run(args: List[str]) -> str:
+    args = secure_args(args)
     res = subprocess.run(args, capture_output=True, text=True, creationflags=NO_WINDOW)
     out = (res.stdout or "") + (res.stderr or "")
     if res.returncode != 0:

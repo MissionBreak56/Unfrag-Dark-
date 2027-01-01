@@ -1,5 +1,13 @@
 # Histórico de mudanças
 
+## v0.8.8
+- **Abertura mais rápida:** a versão instalada agora fica em pasta, sem se descompactar a cada abertura (no Windows do CI, o carregamento caiu de cerca de 2 s para 0,14 s). As unidades são lidas em segundo plano.
+- **Ícone nítido** na barra de tarefas.
+- **Segurança:** as tarefas agendadas (e o início com o Windows) passam a executar uma cópia em `Program Files`, que só um administrador altera. Tarefas antigas são migradas ao abrir o programa.
+- **Correção:** tarefas criadas pela interface podiam falhar porque o `.exe` sem console não conseguia escrever o progresso.
+- **Mapa:** um bloco só fica amarelo quando os arquivos não movíveis são a maior parte do que há nele.
+- Removida a seção "O que cada botão faz" das Opções.
+
 ## v0.8.7
 - **Leitura segura:** interrompe análise e desfragmentação quando o bitmap NTFS está truncado, apresenta lacunas ou não avança, ou quando leituras de extents/MFT revelam dados inválidos ou falhas físicas.
 - **Recuperação após interrupção:** adiciona journal durável por volume, registra a intenção antes de cada bloco de movimentação e confirma checkpoints depois dele; ao reiniciar, reanalisa o volume inteiro e reconcilia o estado real sem repetir movimentos ambíguos.

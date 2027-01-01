@@ -257,6 +257,9 @@ def cmd_startup(args) -> int:
     if args.action == "status":
         print("ligado" if startup.is_enabled() else "desligado")
         return 0
+    if args.action == "repair":
+        print("Tarefas migradas: %d" % len(startup.repair_tasks()))
+        return 0
     err = startup.enable() if args.action == "enable" else startup.disable()
     if err:
         print("Erro: %s" % err)
@@ -344,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--tray", action="store_true", help="inicia escondido na bandeja do sistema")
     g.set_defaults(fn=cmd_gui)
     st = sub.add_parser("startup", help="liga/desliga o início com o Windows (minimizado na bandeja)")
-    st.add_argument("action", choices=["enable", "disable", "status"])
+    st.add_argument("action", choices=["enable", "disable", "status", "repair"])
     st.set_defaults(fn=cmd_startup)
     sub.add_parser("list", help="lista as unidades").set_defaults(fn=cmd_list)
 
@@ -410,6 +413,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # UnfragDark.exe não tem console: sem isto, qualquer escrita de progresso derrubava a tarefa agendada
+    for stream in ("stdout", "stderr"):
+        if getattr(sys, stream) is None:
+            setattr(sys, stream, open(os.devnull, "w", encoding="utf-8"))
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "fn", None):

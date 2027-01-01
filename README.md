@@ -225,6 +225,11 @@ interface gráfica. Para testar sem tocar em discos, acrescente `--demo` antes d
 
 A tarefa `inicialização` roda como SYSTEM, dois minutos depois de o Windows ligar.
 
+Nos executáveis, as tarefas agendadas usam uma cópia do programa em `Program Files\Unfrag Dark\agendado`,
+onde só um administrador escreve. `unfrag startup repair` migra tarefas criadas por versões antigas (o
+programa também faz isso ao abrir). No mapa, um bloco fica amarelo quando os arquivos não movíveis são a maior
+parte do espaço em uso nele.
+
 ### Outras opções
 
 | Opção | Efeito |

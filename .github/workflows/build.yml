@@ -85,6 +85,25 @@ jobs:
         with:
           name: UnfragDark-onedir
           path: build/app
+      - name: Tarefas agendadas usam a cópia protegida (Windows real)
+        shell: pwsh
+        run: |
+          function Get-Cmd { ([xml](schtasks /Query /TN $args[0] /XML | Out-String)).Task.Actions.Exec.Command.Trim('"') }
+          .\dist\unfrag.exe schedule create C: --frequency inicialização
+          if ($LASTEXITCODE) { throw "criação falhou" }
+          $novo = Get-Cmd "UnfragDark\C-onstart"
+          Write-Output "::notice title=Tarefa nova::$novo"
+          if (-not $novo.StartsWith("$env:ProgramFiles\Unfrag Dark\agendado")) { throw "tarefa fora de Program Files: $novo" }
+          $velho = (Resolve-Path dist\unfrag.exe).Path
+          schtasks /Create /F /TN "UnfragDark\C-weekly" /SC WEEKLY /RL HIGHEST /TR "\`"$velho\`" defrag C:"
+          .\dist\unfrag.exe startup repair
+          if ($LASTEXITCODE) { throw "migração falhou" }
+          $migrado = Get-Cmd "UnfragDark\C-weekly"
+          Write-Output "::notice title=Tarefa migrada::$migrado"
+          if (-not $migrado.StartsWith("$env:ProgramFiles\Unfrag Dark\agendado")) { throw "não migrou: $migrado" }
+          $p = Start-Process build/app/UnfragDark/UnfragDark.exe -ArgumentList "--demo","defrag","C:" -PassThru -Wait
+          if ($p.ExitCode) { throw "UnfragDark.exe sem console falhou: $($p.ExitCode)" }
+          schtasks /Delete /F /TN "UnfragDark\C-onstart"; schtasks /Delete /F /TN "UnfragDark\C-weekly"
       - name: Smoke test do CLI em modo demo
         run: .\dist\unfrag.exe --demo list
       - uses: actions/upload-artifact@v4

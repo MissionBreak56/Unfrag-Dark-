@@ -24,7 +24,7 @@ import time
 import tkinter as tk
 from typing import Callable, List, Optional, Tuple
 
-from . import __version__, palette, scheduler
+from . import __version__, protected, palette, scheduler
 from .system import NO_WINDOW
 from .widgets import rounded_points
 
@@ -383,6 +383,11 @@ def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> N
 
 
 def uninstall(dest: str, delete_settings: bool, log: Callable[[str], None]) -> None:
+    if IS_WINDOWS:  # cópia usada pelas tarefas; só sai se houver permissão de administrador
+        try:
+            shutil.rmtree(protected.root_dir(), ignore_errors=True)
+        except OSError:
+            pass
     log("Removendo tarefas agendadas do Unfrag Dark…")
     try:
         removed = scheduler.delete_managed_tasks()

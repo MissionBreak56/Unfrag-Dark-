@@ -413,6 +413,16 @@ class App:
             self._log("Última execução agendada (%s): %s" % (run.get("when", "?"), run.get("message", "")))
         if IS_WINDOWS and not self.demo:
             threading.Thread(target=lambda: self.q.put(("startup_state", startup.is_enabled())), daemon=True).start()
+
+            def repair() -> None:  # tarefas antigas passam a usar a cópia em Program Files
+                try:
+                    fixed = startup.repair_tasks()
+                    if fixed:
+                        self.q.put(("log", "Tarefas agendadas atualizadas: %d" % len(fixed)))
+                except Exception as exc:
+                    self.q.put(("log", "ATENÇÃO: não foi possível proteger as tarefas agendadas: %s" % exc))
+
+            threading.Thread(target=repair, daemon=True).start()
         if not self.demo:
             self.root.after(15000, self._load_health)
             self.root.after(10 * 60 * 1000, self._periodic_health_check)

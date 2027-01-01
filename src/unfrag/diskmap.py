@@ -16,7 +16,7 @@ def build_map(total_clusters: int, free_runs: Iterable[Tuple[int, int]],
     per = total_clusters / cells
     free = [0.0] * cells
     frag = [False] * cells
-    unmov = [False] * cells
+    unmov = [0.0] * cells  # clusters não movíveis em cada célula
 
     for s, n in free_runs:
         c0 = min(cells - 1, int(s / per))
@@ -28,12 +28,8 @@ def build_map(total_clusters: int, free_runs: Iterable[Tuple[int, int]],
                 free[c] += hi - lo
 
     for f in files:
-        mark = None
-        if not f.movable and f.extents:
-            mark = unmov
-        elif f.fragments > 1:
-            mark = frag
-        if mark is None:
+        stuck = not f.movable
+        if not stuck and f.fragments <= 1:
             continue
         for e in f.extents:
             if e.is_hole:
@@ -41,13 +37,16 @@ def build_map(total_clusters: int, free_runs: Iterable[Tuple[int, int]],
             c0 = min(cells - 1, int(e.lcn / per))
             c1 = min(cells - 1, int((e.lcn + e.length - 1) / per))
             for c in range(c0, c1 + 1):
-                mark[c] = True
+                if stuck:
+                    unmov[c] += max(0.0, min(e.lcn + e.length, (c + 1) * per) - max(e.lcn, c * per))
+                else:
+                    frag[c] = True
 
     out: List[int] = []
     for c in range(cells):
         if free[c] >= per * 0.98:
             out.append(FREE)
-        elif unmov[c]:
+        elif unmov[c] > (per - free[c]) * 0.5:  # amarelo só se for a maior parte do que está em uso
             out.append(UNMOVABLE)
         elif frag[c]:
             out.append(FRAGMENTED)
