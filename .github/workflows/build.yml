@@ -95,7 +95,7 @@ jobs:
           Write-Output "::notice title=Tarefa nova::$novo"
           if (-not $novo.StartsWith("$env:ProgramFiles\Unfrag Dark\agendado")) { throw "tarefa fora de Program Files: $novo" }
           $velho = (Resolve-Path dist\unfrag.exe).Path
-          schtasks /Create /F /TN "UnfragDark\C-weekly" /SC WEEKLY /RL HIGHEST /TR "\`"$velho\`" defrag C:"
+          schtasks /Create /F /TN "UnfragDark\C-weekly" /SC WEEKLY /RL HIGHEST /TR "$velho defrag C:"
           .\dist\unfrag.exe startup repair
           if ($LASTEXITCODE) { throw "migração falhou" }
           $migrado = Get-Cmd "UnfragDark\C-weekly"
