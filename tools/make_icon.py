@@ -40,11 +40,32 @@ def draw() -> Image.Image:
     return img
 
 
+def draw_small() -> Image.Image:
+    """Para 16–48 px: sem detalhes finos, que viram borrão. Um anel grosso com um trecho fragmentado."""
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=220, fill=BG, outline=(86, 96, 116), width=40)
+    d.ellipse([C - 430, C - 430, C + 430, C + 430], fill=DISK)
+    arc(d, 300, 25, 295, BLUE, 180)
+    arc(d, 300, 325, 355, RED, 180)
+    d.ellipse([C - 120, C - 120, C + 120, C + 120], fill=HUB)
+    return img
+
+
+SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+
+
+def frames():
+    """Cada tamanho é reduzido direto do original (nunca de uma redução), com o desenho adequado."""
+    small, big = draw_small(), draw()
+    return [(small if s <= 48 else big).resize((s, s), Image.LANCZOS) for s in SIZES]
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     big = draw()
     big.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "icon.png"))
-    big.resize((256, 256), Image.LANCZOS).save(
-        os.path.join(OUT, "icon.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    imgs = frames()
+    imgs[-1].save(os.path.join(OUT, "icon.ico"), sizes=[(s, s) for s in SIZES], append_images=imgs[:-1])
     big.resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, "..", "..", "..", "docs", "icon.png"))
     print("ok")

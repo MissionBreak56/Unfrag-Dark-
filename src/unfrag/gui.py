@@ -231,6 +231,28 @@ def set_app_icon(root: tk.Tk) -> None:
         pass
 
 
+def _sharp_window_icon(root: tk.Tk) -> None:
+    """Entrega ao Windows um ícone grande. O Tk usa um pequeno, que a barra de tarefas amplia e borra."""
+    if not IS_WINDOWS:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+
+        u = ctypes.WinDLL("user32")  # instância própria: não altera as assinaturas de outros módulos
+        u.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT, ctypes.c_int, ctypes.c_int, wt.UINT]
+        u.LoadImageW.restype = wt.HANDLE
+        u.GetAncestor.argtypes, u.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
+        u.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.HANDLE]
+        hwnd = u.GetAncestor(root.winfo_id(), 2)  # GA_ROOT
+        for which, size in ((1, 48), (0, 32)):  # ICON_BIG (barra de tarefas, Alt+Tab) e ICON_SMALL
+            icon = u.LoadImageW(None, resource_path("icon.ico"), 1, size, size, 0x10)  # LR_LOADFROMFILE
+            if icon:
+                u.SendMessageW(hwnd, 0x80, which, icon)  # WM_SETICON
+    except Exception:
+        pass
+
+
 class ToolTip:
     """Dica escura que aparece ao passar o mouse sobre um widget."""
 
@@ -367,11 +389,15 @@ class App:
         set_app_icon(root)
         self._vars()
         self._build()
-        self.refresh_drives()
+        if self.demo:
+            self.refresh_drives()
+        else:  # ler as unidades pode acordar um HD em repouso: a janela aparece antes
+            self._load_drives_async()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self._poll)
         root.after(250, self._after_start)
         root.after(50, lambda: _dark_titlebar(root))
+        root.after(80, lambda: _sharp_window_icon(root))
 
     # --- início, atualizações e início com o Windows ----------------------------
     def start_hidden(self) -> None:
@@ -388,7 +414,7 @@ class App:
         if IS_WINDOWS and not self.demo:
             threading.Thread(target=lambda: self.q.put(("startup_state", startup.is_enabled())), daemon=True).start()
         if not self.demo:
-            self.root.after(1500, self._load_health)
+            self.root.after(15000, self._load_health)
             self.root.after(10 * 60 * 1000, self._periodic_health_check)
         if self.v_updates.get() and not self.demo and time.time() - float(self.settings.get("last_update_check") or 0) > 6 * 3600:
             self.root.after(4000, lambda: self.check_updates(False))
@@ -941,14 +967,6 @@ class App:
         r += 1
         ttk.Separator(f).grid(row=r, column=0, columnspan=4, sticky="we", pady=(8, 12))
         r += 1
-        title("O que cada botão faz")
-        for key in ("analyze", "defrag", "quick", "freespace"):
-            name, text = MODE_HELP[key]
-            sf.note(f, "%s — %s" % (name, text), r, pady=(2, 6))
-            r += 1
-        ttk.Separator(f).grid(row=r, column=0, columnspan=4, sticky="we", pady=(4, 12))
-        r += 1
-
         title("Alvo")
         row = ttk.Frame(f)
         row.grid(row=r, column=0, columnspan=4, sticky="we", pady=(2, 2))
@@ -1260,9 +1278,20 @@ class App:
         sel = self.tree.selection()
         return sel[0] if sel else None
 
-    def refresh_drives(self) -> None:
+    def _load_drives_async(self) -> None:
+        self.v_status.set("Lendo as unidades…")
+
+        def work() -> None:
+            try:
+                self.q.put(("drives", list_drives(False), ""))
+            except Exception as exc:
+                self.q.put(("drives", [], str(exc)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def refresh_drives(self, drives: Optional[list] = None) -> None:
         self.tree.delete(*self.tree.get_children())
-        self.drives = {d.letter: d for d in list_drives(self.demo)}
+        self.drives = {d.letter: d for d in (list_drives(self.demo) if drives is None else drives)}
         for d in self.drives.values():
             self.tree.insert("", "end", iid=d.letter, values=(d.letter + ":", d.label, d.kind,
                                                               fmt_bytes(d.total_bytes), fmt_bytes(d.free_bytes)))
@@ -1417,6 +1446,10 @@ class App:
 
     def _handle(self, m: tuple) -> None:
         kind = m[0]
+        if kind == "drives":
+            self.v_status.set("Não foi possível ler as unidades: %s" % m[2] if m[2] else "Pronto.")
+            self.refresh_drives(m[1])
+            return
         if kind.startswith("update_") and self._handle_update_msg(m):
             return
         if kind == "tray":
@@ -1796,6 +1829,7 @@ class App:
             self._tray_state_cur = "idle"  # o usuário já viu o resultado
         self.root.deiconify()
         self.root.after(60, self._set_sash)
+        self.root.after(80, lambda: _sharp_window_icon(self.root))
         _set_zoomed(self.root, self._zoomed)  # volta do jeito que estava: maximizada ou em janela
         self.root.lift()
         self.root.focus_force()

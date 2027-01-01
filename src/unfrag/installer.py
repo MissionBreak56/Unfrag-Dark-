@@ -69,7 +69,54 @@ def payload_dir() -> str:
 def find_payload(src: Optional[str] = None) -> Optional[str]:
     """Pasta com UnfragDark.exe e unfrag.exe, ou None se algum estiver faltando."""
     src = src or payload_dir()
-    return src if all(os.path.isfile(os.path.join(src, f)) for f in PAYLOAD) else None
+    return src if all(os.path.isfile(p) for p in payload_files(src).values()) else None
+
+
+def payload_files(src: str) -> dict:
+    """Nome instalado -> arquivo de origem. A interface vem da pasta `app/` (abre sem descompactar)."""
+    files = {name: os.path.join(src, name) for name in PAYLOAD}
+    folder_gui = os.path.join(src, "app", EXE_GUI)
+    if os.path.isfile(folder_gui):
+        files[EXE_GUI] = folder_gui
+    return files
+
+
+def install_runtime(src: str, dest: str) -> Optional[str]:
+    """Copia a pasta `runtime-<versão>` usada pela interface. Cada versão tem a sua, então a anterior fica
+    intacta até o .exe novo entrar: se algo falhar, o programa antigo continua abrindo."""
+    app = os.path.join(src, "app")
+    if not os.path.isdir(app):
+        return None
+    names = [n for n in os.listdir(app) if n.startswith("runtime-") and os.path.isdir(os.path.join(app, n))]
+    if len(names) != 1:
+        raise RuntimeError("pacote inválido: pasta runtime ausente")
+    os.makedirs(dest, exist_ok=True)
+    target = os.path.join(dest, names[0])
+    staging = tempfile.mkdtemp(prefix=".runtime-", dir=dest)
+    try:
+        shutil.copytree(os.path.join(app, names[0]), staging, dirs_exist_ok=True)
+        if os.path.isdir(target):  # reinstalação da mesma versão
+            old = staging + ".old"
+            os.replace(target, old)
+            try:
+                os.replace(staging, target)
+            except OSError:
+                os.replace(old, target)
+                raise
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            os.replace(staging, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return names[0]
+
+
+def prune_runtimes(dest: str, keep: Optional[str]) -> None:
+    if not keep:
+        return
+    for name in os.listdir(dest):
+        if name.startswith("runtime-") and name != keep:
+            shutil.rmtree(os.path.join(dest, name), ignore_errors=True)
 
 
 # --- ações (testáveis: recebem os caminhos, não tocam no registro sem Windows) -------------------
@@ -193,7 +240,10 @@ def _transactional_copy(files: dict, dest: str) -> List[str]:
 
 def copy_payload(src: str, dest: str) -> List[str]:
     """Instala o conjunto GUI/CLI como uma transação; falhas restauram os arquivos anteriores."""
-    return _transactional_copy({name: os.path.join(src, name) for name in PAYLOAD}, dest)
+    runtime = install_runtime(src, dest)
+    written = _transactional_copy(payload_files(src), dest)
+    prune_runtimes(dest, runtime)
+    return written
 
 
 def install_uninstaller(dest: str, own_exe: Optional[str] = None) -> str:
@@ -310,12 +360,14 @@ def schedule_deferred_removal(path: str) -> None:
 
 def install(dest: str, src: str, desktop: bool, log: Callable[[str], None]) -> None:
     log("Copiando e verificando os programas…")
-    sources = {name: os.path.join(src, name) for name in PAYLOAD}
+    runtime = install_runtime(src, dest)
+    sources = payload_files(src)
     own = sys.executable
     uninstall_target = os.path.join(dest, EXE_UNINSTALL)
     if os.path.abspath(own) != os.path.abspath(uninstall_target):
         sources[EXE_UNINSTALL] = own
     _transactional_copy(sources, dest)
+    prune_runtimes(dest, runtime)
     log("Executáveis instalados com backup transacional.")
     gui = os.path.join(dest, EXE_GUI)
     log("Criando atalho no Menu Iniciar…")

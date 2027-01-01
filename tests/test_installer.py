@@ -336,3 +336,30 @@ def test_recover_pending_transaction_removes_files_that_did_not_previously_exist
 
     assert not os.path.exists(target)
     assert not os.path.exists(transaction)
+
+
+def test_folder_payload_installs_runtime_and_drops_the_old_one(env):
+    tmp, src = env
+    app = os.path.join(src, "app")
+    os.makedirs(os.path.join(app, "runtime-9.0.0", "sub"))
+    with open(os.path.join(app, "UnfragDark.exe"), "wb") as fh:
+        fh.write(b"MZpasta")
+    with open(os.path.join(app, "runtime-9.0.0", "sub", "a.dll"), "wb") as fh:
+        fh.write(b"dll")
+    os.remove(os.path.join(src, "UnfragDark.exe"))          # o pacote novo não leva o arquivo único
+    assert installer.find_payload(src) == src
+    dest = installer.default_dir()
+    os.makedirs(os.path.join(dest, "runtime-8.0.0"))
+    for _ in range(2):                                      # a segunda vez é uma reinstalação
+        installer.copy_payload(src, dest)
+    with open(os.path.join(dest, "UnfragDark.exe"), "rb") as fh:
+        assert fh.read() == b"MZpasta"
+    assert os.path.isfile(os.path.join(dest, "runtime-9.0.0", "sub", "a.dll"))
+    assert sorted(n for n in os.listdir(dest) if "runtime" in n) == ["runtime-9.0.0"]
+
+
+def test_icon_has_a_sharp_frame_for_every_size():
+    from PIL import Image
+    from unfrag.resources import resource_path
+    with Image.open(resource_path("icon.ico")) as ico:
+        assert {16, 24, 32, 48, 64, 256} <= {w for w, _ in ico.info["sizes"]}

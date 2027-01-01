@@ -317,6 +317,15 @@ def step_window_state() -> None:
             gui._virtual_screen(root), gui._monitor_of(100, 100)))
         app = gui.App(root, demo=True)
         settle(1.0)
+        import ctypes
+        u = ctypes.WinDLL("user32")
+        u.GetAncestor.restype = ctypes.c_void_p
+        u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        u.SendMessageW.restype = ctypes.c_void_p
+        big = u.SendMessageW(u.GetAncestor(ctypes.c_void_p(root.winfo_id()), 2), 0x7F, 1, 0)  # WM_GETICON
+        notice("Ícone grande", "definido=%s" % bool(big))
+        if not big:
+            fail("O ícone grande da janela não foi definido", "")
         root.state("zoomed")
         settle()
         notice("Maximizada", "state=%s | _is_zoomed=%s | app._zoomed=%s" % (root.state(), gui._is_zoomed(root), app._zoomed))

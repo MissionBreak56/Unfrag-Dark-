@@ -68,6 +68,23 @@ jobs:
         run: pyinstaller --onefile --windowed --uac-admin --name UnfragDark --hidden-import pystray._win32 --hidden-import PIL.Image --icon src/unfrag/assets/icon.ico --add-data "src/unfrag/assets;unfrag/assets" --paths src launcher.py
       - name: CLI
         run: pyinstaller --onefile --uac-admin --name unfrag --icon src/unfrag/assets/icon.ico --add-data "src/unfrag/assets;unfrag/assets" --paths src launcher.py
+      - name: GUI em pasta (usada pelo instalador; abre sem descompactar)
+        shell: pwsh
+        run: |
+          $v = python -c "from unfrag import __version__; print(__version__)"
+          pyinstaller --onedir --contents-directory "runtime-$v" --distpath build/app --workpath build/onedir --specpath build/onedir --windowed --uac-admin --name UnfragDark --hidden-import pystray._win32 --hidden-import PIL.Image --icon "$PWD/src/unfrag/assets/icon.ico" --add-data "$PWD/src/unfrag/assets;unfrag/assets" --paths "$PWD/src" launcher.py
+      - name: Medir o tempo de abertura (arquivo único x pasta)
+        shell: pwsh
+        run: |
+          foreach ($exe in "dist/UnfragDark.exe", "build/app/UnfragDark/UnfragDark.exe") {
+            $ms = 1..5 | ForEach-Object { (Measure-Command { $p = Start-Process $exe -ArgumentList "--demo","list" -PassThru -Wait; if ($p.ExitCode) { throw "falhou: $exe" } }).TotalMilliseconds }
+            $s = ($ms | Sort-Object)[2]
+            Write-Output "::notice title=Abertura::$exe mediana de 5 = $([int]$s) ms"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnfragDark-onedir
+          path: build/app
       - name: Smoke test do CLI em modo demo
         run: .\dist\unfrag.exe --demo list
       - uses: actions/upload-artifact@v4
@@ -86,14 +103,22 @@ jobs:
         with:
           name: UnfragDark-windows
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: UnfragDark-onedir
+          path: build/app
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install . pyinstaller
       - name: Instalador
-        run: pyinstaller --onefile --windowed --name UnfragSetup --icon src/unfrag/assets/icon.ico --add-binary "dist/UnfragDark.exe;." --add-binary "dist/unfrag.exe;." --paths src launcher_setup.py
+        run: pyinstaller --onefile --windowed --name UnfragSetup --icon src/unfrag/assets/icon.ico --add-data "build/app/UnfragDark;app" --add-binary "dist/unfrag.exe;." --paths src launcher_setup.py
       - name: Smoke test (cópia e remoção em pasta temporária)
-        run: python tools/smoke_setup.py dist
+        run: |
+          New-Item -ItemType Directory -Force build/payload | Out-Null
+          Copy-Item -Recurse build/app/UnfragDark build/payload/app
+          Copy-Item dist/unfrag.exe build/payload/
+          python tools/smoke_setup.py build/payload
       - uses: actions/upload-artifact@v4
         with:
           name: UnfragSetup-windows
