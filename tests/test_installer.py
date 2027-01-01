@@ -359,7 +359,7 @@ def test_folder_payload_installs_runtime_and_drops_the_old_one(env):
 
 
 def test_icon_has_a_sharp_frame_for_every_size():
-    from PIL import Image
+    Image = pytest.importorskip("PIL.Image")
     from unfrag.resources import resource_path
     with Image.open(resource_path("icon.ico")) as ico:
         assert {16, 24, 32, 48, 64, 256} <= {w for w, _ in ico.info["sizes"]}
