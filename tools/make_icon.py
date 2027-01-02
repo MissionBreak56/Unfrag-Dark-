@@ -1,7 +1,7 @@
 """Gera o ícone do app (desenho original): disco com trilhas, uma delas fragmentada."""
 import math
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 S = 1024
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "unfrag", "assets")
@@ -40,25 +40,21 @@ def draw() -> Image.Image:
     return img
 
 
-def draw_small() -> Image.Image:
-    """Para 16–48 px: sem detalhes finos, que viram borrão. Um anel grosso com um trecho fragmentado."""
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=220, fill=BG, outline=(86, 96, 116), width=40)
-    d.ellipse([C - 430, C - 430, C + 430, C + 430], fill=DISK)
-    arc(d, 300, 25, 295, BLUE, 180)
-    arc(d, 300, 325, 355, RED, 180)
-    d.ellipse([C - 120, C - 120, C + 120, C + 120], fill=HUB)
-    return img
-
-
-SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 96, 128, 256)
 
 
 def frames():
-    """Cada tamanho é reduzido direto do original (nunca de uma redução), com o desenho adequado."""
-    small, big = draw_small(), draw()
-    return [(small if s <= 48 else big).resize((s, s), Image.LANCZOS) for s in SIZES]
+    """O mesmo desenho em todos os tamanhos, reduzido direto do original; os pequenos ganham nitidez."""
+    big = draw()
+    out = []
+    for s in SIZES:
+        img = big.resize((s, s), Image.LANCZOS)
+        if s <= 64:  # realça as bordas das trilhas sem mexer na transparência
+            sharp = img.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.6, percent=120, threshold=0))
+            sharp.putalpha(img.getchannel("A"))
+            img = sharp
+        out.append(img)
+    return out
 
 
 if __name__ == "__main__":

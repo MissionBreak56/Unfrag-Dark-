@@ -245,7 +245,17 @@ def _sharp_window_icon(root: tk.Tk) -> None:
         u.GetAncestor.argtypes, u.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
         u.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.HANDLE]
         hwnd = u.GetAncestor(root.winfo_id(), 2)  # GA_ROOT
-        for which, size in ((1, 48), (0, 32)):  # ICON_BIG (barra de tarefas, Alt+Tab) e ICON_SMALL
+        gdi = ctypes.WinDLL("gdi32")
+        gdi.GetDeviceCaps.argtypes = [wt.HDC, ctypes.c_int]
+        u.GetDC.argtypes, u.GetDC.restype = [wt.HWND], wt.HDC
+        u.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+        dc = u.GetDC(None)
+        scale = gdi.GetDeviceCaps(dc, 118) / (gdi.GetDeviceCaps(dc, 8) or 1)  # pixels reais / pixels lógicos
+        scale = max(scale, gdi.GetDeviceCaps(dc, 88) / 96)                     # LOGPIXELSX
+        u.ReleaseDC(None, dc)
+        ver = sys.getwindowsversion()
+        base = 32 if (ver.major, ver.minor) <= (6, 1) else 24  # ícone da barra: 32 px no Windows 7, 24 depois
+        for which, size in ((1, round(base * scale)), (0, round(16 * scale))):  # ICON_BIG e ICON_SMALL
             icon = u.LoadImageW(None, resource_path("icon.ico"), 1, size, size, 0x10)  # LR_LOADFROMFILE
             if icon:
                 u.SendMessageW(hwnd, 0x80, which, icon)  # WM_SETICON
