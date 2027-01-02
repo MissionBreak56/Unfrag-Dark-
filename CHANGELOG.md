@@ -1,7 +1,7 @@
 # Histórico de mudanças
 
 ## v0.8.9
-- **Ícone:** volta o desenho original em todos os tamanhos, renderizado com mais nitidez e entregue ao Windows no tamanho da barra de tarefas.
+- **Ícone:** novo desenho nítido (arte fornecida), em todos os tamanhos e entregue ao Windows no tamanho da barra de tarefas.
 
 ## v0.8.8
 - **Abertura mais rápida:** a versão instalada agora fica em pasta, sem se descompactar a cada abertura (no Windows do CI, o carregamento caiu de cerca de 2 s para 0,14 s). As unidades são lidas em segundo plano.
